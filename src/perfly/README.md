@@ -46,6 +46,7 @@ The layer is made of these files:
 | `pfu_gui.c` | the GUI panel and its widgets: buttons, switches, menu buttons, radio buttons, linear and log sliders, message bar |
 | `pfi_xformer.c` | the `pfiTDFXformer`: trackball, drive and fly, with collisions |
 | `pfu_path.c` | the vehicles on `.path` files |
+| `pfu_config.c` | the config files of the later perfly (`.perfly`) |
 | `pfu_face.c` | the worlds of `perfly.face` (see below) |
 
 Everything runs in one process. `pfConfig` forks nothing. `pfFrame` calls
@@ -214,7 +215,7 @@ Keys, taken before perfly sees them:
 | Key | Action |
 | --- | --- |
 | `v` | follow the next vehicle, then none |
-| `V` | chase view (behind and above) or on-board view |
+| `V` | chase view (behind and above), on-board view, then the tether views of a `.perfly` config |
 
 The Motion menu of the GUI lists them too: Follow (chase view) and Ride
 (on board) for each vehicle, after Trackball, Drive and Fly. The layer
@@ -224,6 +225,36 @@ through the menu, so the menu shows the vehicle that the keys select.
 The name of the followed vehicle is shown at the bottom of the view. When
 it is left, trackball mode comes back to its view, and drive and fly modes
 go on from where the eye is.
+
+## Config files of the later perfly (`.perfly`)
+
+The later perfly reads a config file that holds a scene and its demo
+(`town.perfly`). The perfly of Performer 2.0 does not know these files. Thus
+`paths/perfly_paths.c` puts the command line of the config in place of its
+name, and the layer reads the other commands (`pfu_config.c`):
+
+```
+perfly town.perfly
+```
+
+A config file has one command on each line. `#` starts a comment. A name
+with spaces is in quotes.
+
+| Command | Effect |
+| --- | --- |
+| `cmdline options files` | The command line of perfly. The folders of `-F` are from the folder of the config (`.` is that folder). The folder of the config is also on the file path. |
+| `loc "Name" x y z h p r` | A place. The **Reposition** button becomes a menu: **Start**, then the places. A choice moves the eye there. |
+| `vehicle "Name" model path [x y z [h p r [scale]]]` | A model on a path, as `-A model,path,Name`. The numbers move, turn and scale the model so that it has X forward and Z up. |
+| `tetherview "Name" [x y z [h p r]]` | A view tied to the followed vehicle: the eye at x y z in the frame of its path (Y forward, Z up), turned by h p r from the way it goes. |
+
+The perfly of Performer 2.0 does not know some options of the later perfly.
+These options are left out with a message. When the next word is a number
+(`-U 3`), it is left out too.
+
+The key `V` goes from the chase view to the view on board, then to each
+tether view, then back to the chase view. The name of the view is shown at
+the bottom of the view. The Motion menu shows **Ride** for the tether
+views.
 
 ## The face demo (`perfly.face`)
 

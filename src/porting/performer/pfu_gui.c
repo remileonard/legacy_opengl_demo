@@ -152,8 +152,17 @@ void pfuGetWidgetDim(pfuWidget *w, int *xo, int *yo, int *xs, int *ys)
 
 void pfuWidgetLabel(pfuWidget *w, const char *label)
 {
-    if (w)
-        strncpy(w->label, label ? label : "", sizeof(w->label) - 1);
+    pfuGUIString *strs;
+    int *vals, n;
+    if (!w)
+        return;
+    strncpy(w->label, label ? label : "", sizeof(w->label) - 1);
+    /* the Reposition button of perfly: a menu of the places of a config */
+    if (w->type == PFUGUI_BUTTON && strcmp(w->label, "Reposition") == 0 &&
+        (n = pfuiPlaceMenu(w, &strs, &vals)) > 0) {
+        w->type = PFUGUI_MENU_BUTTON;
+        pfuWidgetSelections(w, strs, vals, NULL, n);
+    }
 }
 
 const char *pfuGetWidgetLabel(pfuWidget *w) { return w->label; }

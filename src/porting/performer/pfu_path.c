@@ -19,7 +19,8 @@
  * The models face +X: they are turned along the direction of their motion.
  *
  * Keys, taken here before perfly sees them: v follows the next vehicle
- * (then none), V switches between the chase view and the view on board.
+ * (then none), V goes to the next view: the chase view, the view on board,
+ * then the tether views of a .perfly config (pfu_config.c).
  */
 #include "pf_internal.h"
 
@@ -48,6 +49,9 @@ typedef struct {
 
 typedef struct {
     char model[256], pathfile[256], name[64];
+    /* from the model to its place on the path (X forward, Z up) */
+    pfMatrix rest;
+    int has_rest;
     Path path;
     pfDCS *dcs;
     pfSphere bs;
@@ -56,9 +60,20 @@ typedef struct {
     int ok;
 } Vehicle;
 
+/* an eye tied to the vehicle: at xyz in the frame of its path (Y forward,
+ * Z up), turned by hpr from the way it goes */
+typedef struct {
+    char name[64];
+    pfVec3 xyz, hpr;
+} TetherView;
+
 static Vehicle vehicles[MAX_VEHICLES];
 static int nvehicles, attached;
-static int follow = -1, onboard;
+static TetherView tethers[MAX_VEHICLES];
+static int ntethers;
+/* the view of the followed vehicle: chase (onboard 0) or on board (1); a
+ * tether view when tether >= 0 */
+static int follow = -1, onboard, tether = -1;
 /* the motion model under the vehicles, and the Motion menu of the GUI */
 static int base_model;
 static pfuWidget *motion;
@@ -268,6 +283,33 @@ int pfuiAddVehicle(const char *model, const char *pathfile, const char *name)
 
 int pfuiNumVehicles(void) { return nvehicles; }
 
+/* the place of the model on its path: moved to xyz, turned by hpr, scaled */
+void pfuiVehicleRest(int vehicle, const pfVec3 xyz, const pfVec3 hpr, float scale)
+{
+    Vehicle *v;
+    pfMatrix r;
+    if (vehicle < 0 || vehicle >= nvehicles)
+        return;
+    v = &vehicles[vehicle];
+    pfMakeScaleMat(v->rest, scale, scale, scale);
+    pfMakeEulerMat(r, hpr[0], hpr[1], hpr[2]);
+    pfPostMultMat(v->rest, r);
+    pfPostTransMat(v->rest, v->rest, xyz[0], xyz[1], xyz[2]);
+    v->has_rest = 1;
+}
+
+int pfuiAddTetherView(const char *name, const pfVec3 xyz, const pfVec3 hpr)
+{
+    TetherView *t;
+    if (ntethers == MAX_VEHICLES)
+        return -1;
+    t = &tethers[ntethers];
+    strncpy(t->name, name, sizeof(t->name) - 1);
+    pfCopyVec3(t->xyz, xyz);
+    pfCopyVec3(t->hpr, hpr);
+    return ntethers++;
+}
+
 /* the matrix of a model facing +X along a direction */
 static void vehicle_mat(pfMatrix m, const pfVec3 pos, const pfVec3 dir)
 {
@@ -304,6 +346,11 @@ void pfuiAttachVehicles(pfScene *scene)
             pfNotify(PFNFY_WARN, PFNFY_RESOURCE, "vehicle %s: cannot load %s", v->name, v->model);
             continue;
         }
+        if (v->has_rest) {
+            pfSCS *scs = pfNewSCS(v->rest);
+            pfAddChild(scs, model);
+            model = (pfNode *)scs;
+        }
         pfGetNodeBSphere(model, &v->bs);
         if (v->bs.radius <= 0)
             v->bs.radius = 1;
@@ -316,7 +363,7 @@ void pfuiAttachVehicles(pfScene *scene)
                  v->name, v->model, v->pathfile, v->path.total, v->path.speed);
     }
     if (nvehicles)
-        pfNotify(PFNFY_NOTICE, PFNFY_PRINT, "v: follow the next vehicle, V: chase or on board view");
+        pfNotify(PFNFY_NOTICE, PFNFY_PRINT, "v: follow the next vehicle, V: the next view");
 }
 
 /* the vehicles at the time of the frame */
@@ -353,6 +400,12 @@ void pfuiUpdateVehicles(void)
 
 /* --- following --------------------------------------------------------------- */
 
+/* d = a + s b */
+static void add_scaled(pfVec3 d, const pfVec3 a, float s, const pfVec3 b)
+{
+    pfSetVec3(d, a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]);
+}
+
 int pfuiFollowedVehicle(void)
 {
     return follow >= 0 && follow < nvehicles && vehicles[follow].ok ? follow : -1;
@@ -373,7 +426,26 @@ int pfuiFollowEye(pfCoord *eye)
     pfSetVec3(horiz, dir[0], dir[1], 0);
     if (pfNormalizeVec3(horiz) < 1e-6f)
         pfSetVec3(horiz, 1, 0, 0);
-    if (onboard) {
+    if (tether >= 0) {
+        /* the frame of the path: Y forward, Z up */
+        const TetherView *t = &tethers[tether];
+        pfVec3 right, up, l;
+        float h = (float)PF_DEG2RAD(t->hpr[0]), p = (float)PF_DEG2RAD(t->hpr[1]);
+        pfSetVec3(up, 0, 0, 1);
+        pfCrossVec3(right, dir, up);
+        if (pfNormalizeVec3(right) < 1e-6f)
+            pfSetVec3(right, horiz[1], -horiz[0], 0);
+        pfCrossVec3(up, right, dir);
+        pfCopyVec3(eye->xyz, v->pos);
+        add_scaled(eye->xyz, eye->xyz, t->xyz[0], right);
+        add_scaled(eye->xyz, eye->xyz, t->xyz[1], dir);
+        add_scaled(eye->xyz, eye->xyz, t->xyz[2], up);
+        /* +Y turned by the heading and the pitch of the view */
+        pfSetVec3(l, -(float)sin(h) * (float)cos(p), (float)cos(h) * (float)cos(p), (float)sin(p));
+        pfScaleVec3(look, l[0], right);
+        add_scaled(look, look, l[1], dir);
+        add_scaled(look, look, l[2], up);
+    } else if (onboard) {
         /* above the center of the model, looking ahead */
         pfSetVec3(eye->xyz, v->pos[0] + horiz[0] * r * 0.2f, v->pos[1] + horiz[1] * r * 0.2f,
                   v->bs.center[2] + v->pos[2] + r * 0.35f);
@@ -409,6 +481,10 @@ void pfuiSelectMotion(int model)
     }
     if (f >= 0 && !vehicles[f].ok)
         f = -1;
+    /* the menu gives the chase view or the view on board; a tether view
+     * stays while the Ride entry of its vehicle is shown */
+    if (f < 0 || f != follow || !ob)
+        tether = -1;
     if (f != follow || (f >= 0 && ob != onboard)) {
         if (f >= 0)
             pfNotify(PFNFY_NOTICE, PFNFY_PRINT, "following %s (%s view)", vehicles[f].name,
@@ -465,7 +541,16 @@ int pfuiVehicleKey(int key)
     if (!nvehicles || (key != 'v' && key != 'V'))
         return 0;
     if (key == 'V') {
-        ob = !ob;
+        /* chase, on board, then each tether view */
+        if (f >= 0 && !ob) {
+            ob = 1;
+        } else if (f >= 0 && tether + 1 < ntethers) {
+            tether++;
+            pfNotify(PFNFY_NOTICE, PFNFY_PRINT, "following %s (%s)", vehicles[f].name, tethers[tether].name);
+            return 1;
+        } else {
+            ob = !ob;
+        }
     } else {
         /* the next vehicle that moves, then none */
         for (i = 0; i <= nvehicles; i++) {
@@ -494,6 +579,7 @@ void pfuiDrawVehicleName(pfChannel *chan)
     int k = pfuiFollowedVehicle();
     if (k < 0 || !chan)
         return;
-    sprintf(buf, "%s - %s  (v: next, V: view)", vehicles[k].name, onboard ? "on board" : "chase");
+    sprintf(buf, "%s - %.60s  (v: next, V: view)", vehicles[k].name,
+            tether >= 0 ? tethers[tether].name : onboard ? "on board" : "chase");
     pfuDrawMessage(chan, buf, PFU_MSG_CHAN, PFU_CENTER_JUSTIFIED, 0.5f, 0.04f, PFU_FONT_SMALL, PFU_RGB);
 }

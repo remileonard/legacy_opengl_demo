@@ -152,8 +152,15 @@ void pfiStopXformer(pfiXformer *x)
 
 void pfiResetXformerPosition(pfiXformer *x)
 {
-    x->coord = x->reset;
-    x->prev = x->reset;
+    pfCoord place;
+    /* the place of the Reposition menu, else the start */
+    if (pfuiPlaceCoord(&place)) {
+        x->coord = place;
+        x->prev = place;
+    } else {
+        x->coord = x->reset;
+        x->prev = x->reset;
+    }
     x->speed = 0;
     x->tbh = x->tbp = 0;
     pfSetVec3(x->tbtrans, 0, 0, 0);

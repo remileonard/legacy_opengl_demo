@@ -8,12 +8,26 @@
  * (model, path, name) before the original main (common/main.c, compiled
  * as perfly_main) reads the command line; the other -A stay the welcome
  * text. The vehicles are run by the Performer layer (pfu_path.c).
+ *
+ * A config file of the later perfly (file.perfly: its command line, the
+ * places, the vehicles and the tether views) is put in place of its name:
+ * the layer reads it (pfu_config.c) and gives back its command line.
  */
 #include <stdlib.h>
 #include <string.h>
 
 int perfly_main(int argc, char *argv[]);
 int pfuiAddVehicle(const char *model, const char *pathfile, const char *name);
+int pfuiReadConfig(const char *file, char **args, int *n, int max);
+
+#define MAX_ARGS 1024
+
+/* 1 when the name ends with .perfly */
+static int config(const char *arg)
+{
+    size_t n = strlen(arg);
+    return n > 7 && strcmp(arg + n - 7, ".perfly") == 0;
+}
 
 /* "model,path,name": 1 when it is a vehicle, added */
 static int vehicle(const char *arg)
@@ -32,9 +46,11 @@ static int vehicle(const char *arg)
 
 int main(int argc, char *argv[])
 {
-    char **args = (char **)malloc(sizeof(char *) * (argc + 1));
+    char **args = (char **)malloc(sizeof(char *) * (argc + MAX_ARGS + 1));
     int i, n = 0;
     for (i = 0; i < argc; i++) {
+        if (i > 0 && argv[i][0] != '-' && config(argv[i]) && pfuiReadConfig(argv[i], args, &n, argc + MAX_ARGS))
+            continue;
         if (i > 0 && strcmp(argv[i], "-A") == 0 && i + 1 < argc && vehicle(argv[i + 1])) {
             i++;
             continue;

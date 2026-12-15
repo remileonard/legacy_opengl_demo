@@ -172,6 +172,12 @@ void pfuiSelectMotion(int model);
 int pfuiFollowModel(void);
 int pfuiVehicleMenu(pfuWidget *w, pfuGUIString **strs, int **vals, int n);
 void pfuiDrawVehicleName(pfChannel *chan);
+void pfuiVehicleRest(int vehicle, const pfVec3 xyz, const pfVec3 hpr, float scale);
+int pfuiAddTetherView(const char *name, const pfVec3 xyz, const pfVec3 hpr);
+/* the config files of the later perfly (pfu_config.c) */
+int pfuiReadConfig(const char *file, char **args, int *n, int max);
+int pfuiPlaceMenu(pfuWidget *w, pfuGUIString **strs, int **vals);
+int pfuiPlaceCoord(pfCoord *coord);
 /* the worlds of perfly.face (pfu_face.c) */
 void pfuiFaceAttach(pfScene *scene, pfChannel *chan);
 int pfuiFaceActive(void);
