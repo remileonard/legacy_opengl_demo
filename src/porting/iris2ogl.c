@@ -293,7 +293,54 @@ void clear() {
 #endif
 // === Buffer Swapping ===
 
+// swapinterval(n): the buffers are swapped at most every n retraces of 60 Hz
+static int swap_interval = 0;
+
+#ifdef _WIN32
+static double swap_clock(void) {
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (!freq.QuadPart)
+        QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart / (double)freq.QuadPart;
+}
+#else
+#include <time.h>
+static double swap_clock(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+#endif
+
+// waits for the time of the next swap: the frame rate of the original
+// (flight asks for 2 retraces, 30 frames per second); without it, a fast
+// computer runs the frames by hundreds per second
+static void swap_wait(void) {
+    static double last = 0;
+    double period, now;
+    if (swap_interval <= 0)
+        return;
+    period = swap_interval / 60.0;
+    now = swap_clock();
+    while (now - last < period) {
+        // the last 2 ms without sleeping: a sleep can take longer than asked
+        if (period - (now - last) > 0.002) {
+#ifdef _WIN32
+            Sleep(1);
+#else
+            usleep(1000);
+#endif
+        }
+        now = swap_clock();
+    }
+    // a late frame does not make the next ones faster
+    last = now - last < 2 * period ? last + period : now;
+}
+
 void swapbuffers(void) {
+    swap_wait();
     glutSwapBuffers();
 }
 // === Polygon Drawing Functions ===
@@ -2643,8 +2690,8 @@ void overlay(int planes) {
 }
 
 void swapinterval(int interval) {
-    // Stub - VSync control not in GLUT API
-    (void)interval;
+    // VSync control is not in the GLUT API: swapbuffers() waits instead
+    swap_interval = interval;
 }
 
 long getgconfig(int what) {
