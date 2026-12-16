@@ -3,7 +3,7 @@
  * pfdLoadFile_flt of libpfdu: the 14.2 format and the older format of
  * version 12 (integer coordinates, vertices given inside the faces).
  *
- * Read: the header (units), the color, material and texture palettes, the
+ * Read: the header (units, made meters), the color, material and texture palettes, the
  * vertex palette and the vertex lists (14.2), the old vertices (7, 8, 9),
  * the groups, objects, levels of detail, matrices, external references
  * (loaded once and shared), the faces with their subfaces (decals) and
@@ -70,7 +70,8 @@ typedef struct {
     const char *path;
     char dir[1024];
     int version;
-    double unit;                /* meters per unit of the old integer coordinates */
+    double unit;                /* units per step of the old integer coordinates */
+    double meters;              /* meters per unit (the units of the header) */
     float palette[1024][4];
     int npalette, oldpalette;
     FltMaterial materials[256];
@@ -167,7 +168,7 @@ static void palette_vertex(FltFile *f, int op, const unsigned char *r, int len, 
     int k, flags = sbe16(r + 6);
     memset(&v, 0, sizeof(v));
     for (k = 0; k < 3; k++)
-        v.xyz[k] = bed(r + 8 + 8 * k);
+        v.xyz[k] = bed(r + 8 + 8 * k) * f->meters;
     switch (op) {
     case OP_VERTEX_CN:
         for (k = 0; k < 3; k++) v.nrm[k] = bef(r + 32 + 4 * k);
@@ -206,7 +207,7 @@ static void old_vertex(FltFile *f, FltFace *fc, int op, const unsigned char *r, 
     int k;
     memset(&v, 0, sizeof(v));
     for (k = 0; k < 3; k++)
-        v.xyz[k] = sbe32(r + 4 + 4 * k) * f->unit;
+        v.xyz[k] = sbe32(r + 4 + 4 * k) * f->unit * f->meters;
     if (op == OP_OLD_VERTEX && len >= 24) {
         v.uv[0] = bef(r + 16);
         v.uv[1] = bef(r + 20);
@@ -650,6 +651,7 @@ static pfNode *load_flt(const char *file)
             sprintf(f->dir, "%.*s/", (int)(sl - file), file);
     }
     f->unit = 1;
+    f->meters = 1;
     memset(&face, 0, sizeof(face));
     root = pfNewGroup();
     root->name = (char *)malloc(strlen(file) + 1);
@@ -670,6 +672,14 @@ static pfNode *load_flt(const char *file)
                 f->version = (int)sbe32(r + 12);
                 /* the old integer coordinates: multiplied or divided */
                 f->unit = mult > 0 ? mult : mult < 0 ? 1.0 / -mult : 1;
+                /* the units of the coordinates, made meters as Performer */
+                switch (r[62]) {
+                case 1: f->meters = 1000; break;     /* kilometers */
+                case 4: f->meters = 0.3048; break;   /* feet */
+                case 5: f->meters = 0.0254; break;   /* inches */
+                case 8: f->meters = 1852; break;     /* nautical miles */
+                default: f->meters = 1; break;       /* meters */
+                }
             }
             break;
         case OP_COLOR_PALETTE:
@@ -759,15 +769,15 @@ static pfNode *load_flt(const char *file)
                 double in, out;
                 n = pfNewLOD();
                 if (op == OP_LOD && len >= 64) {
-                    in = bed(r + 16);
-                    out = bed(r + 24);
+                    in = bed(r + 16) * f->meters;
+                    out = bed(r + 24) * f->meters;
                     for (k = 0; k < 3; k++)
-                        c[k] = (float)bed(r + 40 + 8 * k);
+                        c[k] = (float)(bed(r + 40 + 8 * k) * f->meters);
                 } else {
-                    in = sbe32(r + 12) * f->unit;
-                    out = sbe32(r + 16) * f->unit;
+                    in = sbe32(r + 12) * f->unit * f->meters;
+                    out = sbe32(r + 16) * f->unit * f->meters;
                     for (k = 0; k < 3; k++)
-                        c[k] = (float)(sbe32(r + 28 + 4 * k) * f->unit);
+                        c[k] = (float)(sbe32(r + 28 + 4 * k) * f->unit * f->meters);
                 }
                 pfLODRange(n, 0, (float)out);
                 pfLODRange(n, 1, (float)in);
@@ -806,9 +816,8 @@ static pfNode *load_flt(const char *file)
                 pfSCS *scs;
                 for (k = 0; k < 16; k++)
                     m[k / 4][k % 4] = bef(r + 4 + 4 * k);
-                if (f->version < 13)
-                    for (k = 0; k < 3; k++)
-                        m[3][k] *= (float)f->unit;
+                for (k = 0; k < 3; k++)
+                    m[3][k] *= (float)((f->version < 14 ? f->unit : 1) * f->meters);
                 scs = pfNewSCS(m);
                 pfReplaceChild(lastparent, last, scs);
                 pfAddChild(scs, last);

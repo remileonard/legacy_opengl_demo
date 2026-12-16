@@ -120,10 +120,14 @@ perfly -c 3 -E skygrnd data/mekton/models/colony_city.pfb
 
 The `.flt` loader reads:
 
-- the header and its units;
+- the header and its units. The coordinates are made meters: from
+  kilometers, feet, inches or nautical miles (e.g. `esprit.flt` and
+  `perfBlimp.flt` are in feet);
 - the color, material and texture palettes;
 - the vertex palette with its vertex lists (14.2), and the old vertices
-  given inside the faces, with integer coordinates (version 12);
+  given inside the faces, with integer coordinates (versions 11 to 13).
+  The translations of the matrices of these versions use the same
+  integer steps;
 - groups, objects, levels of detail and matrices;
 - external references, each file loaded once and shared;
 - faces with their colors, materials, textures and draw types (solid,
