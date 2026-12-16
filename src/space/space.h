@@ -632,6 +632,7 @@ static sint32 autopilot_menu_stuff(t_boss *);
 
 /**************************** menu.c ******************************/
 void draw_menu(void);
+void redraw_menu(void);
 void check_menu(t_boss *);
 void draw_item(sint32, t_menu *);
 void draw2_menu(sint32, t_menu *);

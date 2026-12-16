@@ -248,7 +248,7 @@ static void initialize_graphics(void)
    Yread();
 #endif
 
-    if ((fd = fopen(datatrail("corona.ring"), "r"))) {
+    if ((fd = fopen(datatrail("corona.ring"), "rb"))) {
         fread(stt, 2, 128 * 128, fd);
         fclose(fd);
         Counter.corona = spTexDef(2, 128, 128, stt, 0);
@@ -257,7 +257,7 @@ static void initialize_graphics(void)
         exit(0);
     }
 
-    if ((fd = fopen(datatrail("galaxy.texture"), "r"))) {
+    if ((fd = fopen(datatrail("galaxy.texture"), "rb"))) {
         fread(qwe, 4, 256 * 256, fd);
         fclose(fd);
         Counter.galaxy = spTexDef(4, 256, 256, qwe, 0);
@@ -340,6 +340,7 @@ static void display_callback(void) {
         exit(0);
     }
 
+    redraw_menu();
     spSwapBuffers();
 }
 

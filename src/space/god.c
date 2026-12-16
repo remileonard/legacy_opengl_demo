@@ -373,7 +373,7 @@ static void create_one(t_body *body, flot32 tilt)
     }
 
     if (body->ptr->r1 != 0.0 && body->ptr->r2 != 0.0) {
-        if (body->ptr->ring[0] != '\0' && (fd = fopen(datatrail(body->ptr->ring), "r"))) {
+        if (body->ptr->ring[0] != '\0' && (fd = fopen(datatrail(body->ptr->ring), "rb"))) {
             fread(txt, 2, 256, fd);
             fclose(fd);
             body->texrn = spTexDef(2, 256, 1, txt, 1);
@@ -425,7 +425,7 @@ static void create_one(t_body *body, flot32 tilt)
                 body->texdf = already[i].texdf;
 
         if (body->texdf == 0) {
-            if (body->ptr->colr[0] != '\0' && (fd = fopen(datatrail(body->ptr->colr), "r"))) {
+            if (body->ptr->colr[0] != '\0' && (fd = fopen(datatrail(body->ptr->colr), "rb"))) {
                 fread(txt, 4, body->ptr->texsz * body->ptr->texsz, fd);
                 fclose(fd);
 

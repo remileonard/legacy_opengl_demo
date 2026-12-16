@@ -1460,7 +1460,7 @@ static void read_data_file(t_body *body)
     sint32 bytes;
 
     if (strcmp(body->ptr->elev, mem_ele_nme)) {
-        if (body->ptr->elev[0] != '\0' && (fd = fopen(datatrail(body->ptr->elev), "r"))) {
+        if (body->ptr->elev[0] != '\0' && (fd = fopen(datatrail(body->ptr->elev), "rb"))) {
             bytes = (((body->ptr->lformat & 0xf) + 1) >> 1) * body->ptr->lxsize * body->ptr->lysize;
 
             if (bytes > MAX_ELEV_BYTES) {
@@ -1482,7 +1482,7 @@ static void read_data_file(t_body *body)
     }
 
     if (strcmp(body->ptr->colr, mem_col_nme)) {
-        if (body->ptr->colr[0] != '\0' && (fd = fopen(datatrail(body->ptr->colr), "r"))) {
+        if (body->ptr->colr[0] != '\0' && (fd = fopen(datatrail(body->ptr->colr), "rb"))) {
             bytes = (((body->ptr->cformat & 0xf) + 1) >> 1) * body->ptr->cxsize * body->ptr->cysize;
 
             if (bytes > MAX_COLR_BYTES) {

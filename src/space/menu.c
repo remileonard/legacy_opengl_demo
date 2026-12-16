@@ -42,6 +42,11 @@ static t_menu menu[MENUCOUNT] = {
 extern long control_height;
 extern t_stopwatch Counter;
 
+/* the panel is drawn in the two buffers when it changes; redraw_menu
+ * draws it again in the back buffer, which may not be kept after a swap
+ * (Windows) */
+static GLenum panel_buffer = GL_FRONT_AND_BACK;
+
 /* Global state for popup menu */
 static t_menu *g_popup_menu = NULL;
 static sint32 g_popup_count = 0;
@@ -68,7 +73,7 @@ void draw_menu()
         glScissor(0, 0, Counter.winsizex, control_height);
         glViewport(0, 0, Counter.winsizex, control_height);
 
-        glDrawBuffer(GL_FRONT_AND_BACK);
+        glDrawBuffer(panel_buffer);
         glClearColor(0.0, 0.125, 0.0, 0.0);
         glClear(GL_COLOR_BUFFER_BIT);
         glDrawBuffer(GL_BACK);
@@ -88,6 +93,19 @@ void draw_menu()
     if (save)
         Counter.flags |= SOUND_FLAG;
 #endif
+}
+
+/**********************************************************************
+ *  redraw_menu()  - the panel in the back buffer, before each swap
+ **********************************************************************/
+void redraw_menu(void)
+
+{
+    if (!(Counter.flags & PANEL_FLAG))
+        return;
+    panel_buffer = GL_BACK;
+    draw_menu();
+    panel_buffer = GL_FRONT_AND_BACK;
 }
 
 /**********************************************************************
@@ -139,7 +157,7 @@ void draw_item(sint32 but, t_menu *m)
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 
-    glDrawBuffer(GL_FRONT_AND_BACK);
+    glDrawBuffer(panel_buffer);
 
     col = (Counter.flags & m->mask) ? m->col : 0x40404040;
     cl[0] = (col >> 0) & 0xff;
