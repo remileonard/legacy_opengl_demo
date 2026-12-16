@@ -397,9 +397,12 @@ The GUI panel holds:
   (`z`) and the stress settings are kept and shown, but have no effect.
   Neither do the LOD fade, the highlights, the display lists, the dynamic
   video resolution (`k`) and the arrow keys (clip-texture border).
-- **Statistics.** The statistics display was redrawn by me: frame rate,
-  process times, and the geosets, primitives and vertices drawn, with a
-  graph of the last 120 frames (APP green, CULL yellow, DRAW red).
+- **Statistics.** The statistics display has the layout of Performer:
+  the status line, the graph of the processes (isect, app, cull, draw)
+  along the time of the last frames, their times and the missed frames.
+  The **Gfx** mode adds the geometry drawn (triangles, strips and their
+  lengths, attributes, geosets), the state, the matrices and the visible
+  nodes. The layer does not cull, so the cull statistics are not shown.
 - **Optimizations.** The scene-graph optimizations of libpfdu (sharing,
   flattening, layers, billboards) keep the graph as it is.
 - **Writing files.** Only the ASCII listing (`-w file.out`) can be written.

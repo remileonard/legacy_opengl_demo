@@ -1309,14 +1309,23 @@ int pfSync(void)
     return 0;
 }
 
-static void stats_record(double tframe, double tapp, double tcull, double tdraw)
+/* proc: the start and the end of isect, app, cull and draw */
+static void stats_record(double tframe, double tapp, double tcull, double tdraw, double proc[4][2])
 {
-    int i, gsets, prims, verts;
-    double now = pfGetTime();
-    pfGetDrawCounts(&gsets, &prims, &verts, 1);
+    int i;
+    double now = pfGetTime(), target = 1.0 / frame_rate;
+    pfDrawStats ds;
+    pfGetDrawStats(&ds, 1);
     for (i = 0; i < nchans; i++) {
         pfFrameStats *fs = &chans[i]->fstats;
         int k = fs->last = (fs->last + 1) % PFI_STATS_FRAMES;
+        memcpy(fs->proc[k], proc, sizeof(fs->proc[k]));
+        fs->number[k] = frame_count;
+        fs->sum_isect += proc[0][1] - proc[0][0];
+        if (tframe > target * 1.05)
+            fs->cur_misses++;
+        if (tapp + tcull + tdraw > target)
+            fs->cur_misses_acd++;
         fs->frame[k] = (float)tframe;
         fs->app[k] = (float)tapp;
         fs->cull[k] = (float)tcull;
@@ -1337,19 +1346,25 @@ static void stats_record(double tframe, double tapp, double tcull, double tdraw)
             fs->ms_app = (float)(1000 * fs->sum_app / n);
             fs->ms_cull = (float)(1000 * fs->sum_cull / n);
             fs->ms_draw = (float)(1000 * fs->sum_draw / n);
+            fs->ms_isect = (float)(1000 * fs->sum_isect / n);
+            fs->nframes = fs->avg_frames;
+            fs->misses = fs->cur_misses;
+            fs->misses_acd = fs->cur_misses_acd;
+            fs->draw_stats = ds;
             fs->avg_start = now;
             fs->avg_frames = 0;
-            fs->sum_frame = fs->sum_app = fs->sum_cull = fs->sum_draw = 0;
+            fs->cur_misses = fs->cur_misses_acd = 0;
+            fs->sum_frame = fs->sum_app = fs->sum_cull = fs->sum_draw = fs->sum_isect = 0;
         }
-        fs->gsets = gsets;
-        fs->prims = prims;
-        fs->verts = verts;
+        fs->gsets = ds.gsets;
+        fs->prims = ds.prims;
+        fs->verts = ds.verts;
     }
 }
 
 int pfFrame(void)
 {
-    double t0 = pfGetTime(), tapp, tcull = 0, tdraw = 0, t;
+    double t0 = pfGetTime(), tapp, tcull = 0, tdraw = 0, t, proc[4][2];
     int p, i;
 
     tapp = last_frame_end >= 0 ? t0 - last_frame_end - last_sync_sleep : 0;
@@ -1358,8 +1373,11 @@ int pfFrame(void)
     frame_count++;
     pfFrameTime(t0);
 
+    proc[1][0] = last_frame_end >= 0 ? last_frame_end + last_sync_sleep : t0;
+    proc[0][0] = t0;
     if (isect_func)
         isect_func(NULL);
+    proc[0][1] = pfGetTime();
 
     /* APP */
     for (i = 0; i < nchans; i++) {
@@ -1371,6 +1389,7 @@ int pfFrame(void)
             pfApp();
     }
     tapp += pfGetTime() - t0;
+    proc[1][1] = proc[2][0] = pfGetTime();
 
     /* CULL and DRAW, window by window */
     for (p = 0; p < PFI_MAX_PIPES; p++) {
@@ -1412,6 +1431,9 @@ int pfFrame(void)
         if (win_hook)
             win_hook(pw);
     }
+    proc[2][1] = proc[2][0] + tcull;
+    proc[3][0] = proc[2][1];
+    proc[3][1] = proc[3][0] + tdraw;
     for (p = 0; p < PFI_MAX_PIPES; p++)
         if (pwins[p].glutwin) {
             glutSetWindow(pwins[p].glutwin);
@@ -1421,7 +1443,7 @@ int pfFrame(void)
     glutMainLoopEvent();
 
     last_frame_end = pfGetTime();
-    stats_record(frame_start > 0 ? t0 - frame_start : 0, tapp, tcull, tdraw);
+    stats_record(frame_start > 0 ? t0 - frame_start : 0, tapp, tcull, tdraw, proc);
     frame_start = t0;
     return frame_count;
 }
@@ -1473,13 +1495,118 @@ void pfFStatsClassMode(pfFrameStats *fs, int cls, unsigned int mask, int val)
 
 void pfHlightMode(pfHighlight *h, unsigned int mode) { (void)h; (void)mode; }
 
-/* the graph of the process times of the last frames and their averages */
+/* the statistics as drawn by Performer: a status line, the graph of the
+ * processes (isect, app, cull, draw) along the time of the last frames,
+ * their times and the missed frames; then, with the graphics statistics,
+ * the geometry, the state and the matrices that were drawn; with the
+ * database statistics, the visible nodes */
+#define STATS_LINE 14
+
+static void stats_text(float x, float y, const char *s)
+{
+    glRasterPos2f(x, y);
+    for (; *s; s++)
+        glutBitmapCharacter(GLUT_BITMAP_8_BY_13, (unsigned char)*s);
+}
+
+static void stats_box(float x0, float y0, float x1, float y1)
+{
+    glColor3f(0.1f, 0.9f, 0.1f);
+    glBegin(GL_LINE_LOOP);
+    glVertex2f(x0, y0); glVertex2f(x1, y0); glVertex2f(x1, y1); glVertex2f(x0, y1);
+    glEnd();
+}
+
+static void stats_hline(float x0, float x1, float y)
+{
+    glColor3f(0.9f, 0.9f, 0.1f);
+    glBegin(GL_LINES);
+    glVertex2f(x0, y); glVertex2f(x1, y);
+    glEnd();
+}
+
+static const char *phase_name(void)
+{
+    switch (phase) {
+    case PFPHASE_FLOAT: return "FLOAT";
+    case PFPHASE_LOCK: return "LOCK";
+    case PFPHASE_LIMIT: return "LIMIT";
+    }
+    return "FREE_RUN";
+}
+
+/* the graph of the processes; its top at y, its height returned */
+static float stats_graph(pfFrameStats *fs, float x0, float x1, float y)
+{
+    static const char *rows[4] = { "isect", "app", "cull", "draw" };
+    static const char tags[4] = { 'i', 'a', 'c', 'd' };
+    const float rh = 22, lx = x0 + 6, gx0 = x0 + 56, gx1 = x1 - 6;
+    double target = 1.0 / frame_rate, span, right;
+    int i, r, n;
+    char buf[32];
+    if (fs->count == 0)
+        return 0;
+    /* room for the frames above the first row */
+    y -= 12;
+    /* three frames at the target rate, or at the rate reached */
+    span = 3 * (fs->ms_frame > 1000 * target ? fs->ms_frame / 1000.0 : target);
+    right = fs->proc[fs->last][3][1];
+    glColor3f(1, 1, 1);
+    for (r = 0; r < 4; r++)
+        stats_text(lx, y - rh * (r + 1) + 6, rows[r]);
+    /* the starts of the frames */
+    glColor3f(0.1f, 0.9f, 0.1f);
+    glBegin(GL_LINES);
+    for (i = 0; i < fs->count && i < 16; i++) {
+        int k = (fs->last - i + PFI_STATS_FRAMES) % PFI_STATS_FRAMES;
+        float px = (float)(gx1 - (right - fs->proc[k][0][0]) / span * (gx1 - gx0));
+        if (px < gx0)
+            break;
+        glVertex2f(px, y);
+        glVertex2f(px, y - 4 * rh);
+    }
+    glEnd();
+    /* each process: high while it runs, with its frame */
+    for (r = 0; r < 4; r++) {
+        float base = y - rh * (r + 1) + 4, high = base + 10, prev = gx0;
+        glColor3f(1, 1, 1);
+        for (n = 15; n >= 0; n--) {
+            int k = (fs->last - n + PFI_STATS_FRAMES) % PFI_STATS_FRAMES;
+            float a, b;
+            if (n >= fs->count)
+                continue;
+            a = (float)(gx1 - (right - fs->proc[k][r][0]) / span * (gx1 - gx0));
+            b = (float)(gx1 - (right - fs->proc[k][r][1]) / span * (gx1 - gx0));
+            if (b < gx0)
+                continue;
+            if (a < gx0)
+                a = gx0;
+            if (b < a + 1)
+                b = a + 1;
+            glBegin(GL_LINE_STRIP);
+            glVertex2f(prev, base); glVertex2f(a, base); glVertex2f(a, high);
+            glVertex2f(b, high); glVertex2f(b, base);
+            glEnd();
+            prev = b;
+            if (b - a > 4 || r == 0) {
+                sprintf(buf, "%c-%d", tags[r], fs->number[k] % 10);
+                stats_text(a + 2, high + 2, buf);
+            }
+        }
+        glBegin(GL_LINES);
+        glVertex2f(prev, base); glVertex2f(gx1, base);
+        glEnd();
+    }
+    return 4 * rh + 16;
+}
+
 void pfDrawChanStats(pfChannel *c)
 {
     pfFrameStats *fs = &c->fstats;
-    int x, y, w, h, gx, gy, gw = 240, gh = 80, i, lines;
-    float target = 1.0f / frame_rate, scale;
-    char buf[160];
+    const pfDrawStats *d = &fs->draw_stats;
+    int x, y, w, h, i, tris = 0;
+    float x0 = 8, x1, top, t, cx, col2;
+    char buf[200];
 
     pfiChanRect(c, &x, &y, &w, &h);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -1492,53 +1619,139 @@ void pfDrawChanStats(pfChannel *c)
     glLoadIdentity();
     pfBasicState();
     glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    x1 = w - 8.0f;
+    col2 = x0 + (x1 - x0) / 2;
 
-    lines = 2 + ((fs->classes & (PFSTATS_ENGFX | PFFSTATS_ENDB | PFFSTATS_ENCULL)) ? 1 : 0);
-    gx = 10;
-    gy = 10;
-    glColor4f(0, 0, 0, 0.5f);
-    glRectf((float)gx - 6, (float)gy - 6, (float)(gx + gw + 6), (float)(gy + gh + 8 + 14 * lines));
+    /* the status line */
+    t = h - 16.0f;
+    glColor3f(1, 1, 1);
+    sprintf(buf, "%.1f/%.1fHz  %s  APPCULLDRAW  Draw=%.1fms  tris=%d verts=%d",
+            fs->fps, frame_rate, phase_name(), fs->ms_draw, d->tris, d->verts);
+    stats_text(x0 + 4, t, buf);
+    t -= 6;
 
-    /* the times of the frames, stacked: app, cull, draw; the line is the
-     * time of a frame at the target rate */
-    scale = gh / (2 * target);
-    glBegin(GL_LINES);
-    for (i = 0; i < fs->count; i++) {
-        int k = (fs->last - i + PFI_STATS_FRAMES) % PFI_STATS_FRAMES;
-        float px = gx + gw - i * (float)gw / PFI_STATS_FRAMES;
-        float a = fs->app[k] * scale, cu = fs->cull[k] * scale, d = fs->draw[k] * scale;
-        float fr = fs->frame[k] * scale;
-        if (fr > gh) fr = (float)gh;
-        glColor4f(0.3f, 0.3f, 0.3f, 0.8f);
-        glVertex2f(px, (float)gy); glVertex2f(px, gy + fr);
-        glColor4f(0.2f, 0.9f, 0.2f, 1);
-        glVertex2f(px, (float)gy); glVertex2f(px, gy + PF_MIN2(a, gh));
-        glColor4f(0.9f, 0.9f, 0.2f, 1);
-        glVertex2f(px, gy + PF_MIN2(a, gh)); glVertex2f(px, gy + PF_MIN2(a + cu, gh));
-        glColor4f(0.9f, 0.3f, 0.3f, 1);
-        glVertex2f(px, gy + PF_MIN2(a + cu, gh)); glVertex2f(px, gy + PF_MIN2(a + cu + d, gh));
+    /* the processes */
+    top = t;
+    t -= stats_graph(fs, x0, x1, t);
+    glColor3f(1, 1, 1);
+    t -= STATS_LINE;
+    sprintf(buf, "msecs: frame=%.1f app=%.1f cull=%.1f draw=%.1f isect=%.1f",
+            fs->ms_frame, fs->ms_app, fs->ms_cull, fs->ms_draw, fs->ms_isect);
+    stats_text(x0 + 6, t, buf);
+    t -= STATS_LINE;
+    sprintf(buf, "Frames=%d Misses: total=%d app+cull+draw=%d",
+            fs->nframes, fs->misses, fs->misses_acd);
+    stats_text(x0 + 6, t, buf);
+    t -= 6;
+    stats_box(x0, top, x1, t);
+
+    if (fs->classes & PFSTATS_ENGFX) {
+        float hx0 = x0 + 80, cw = 34, bh = 30;
+        int maxp = 1;
+        /* the geometry */
+        top = t;
+        glColor3f(1, 1, 1);
+        t -= STATS_LINE;
+        stats_text(x0 + 6, t, "Visible Geom");
+        sprintf(buf, "tris=%d lines=%d points=%d verts=%d", d->tris, d->lines, d->points, d->verts);
+        stats_text(x0 + 110, t, buf);
+        t -= STATS_LINE;
+        sprintf(buf, "tStripTris=%d tStrips=%d tris/strip=%.2f", d->striptris, d->strips,
+                d->strips ? (float)d->striptris / d->strips : 0.0f);
+        stats_text(x0 + 110, t, buf);
+        t -= STATS_LINE;
+        sprintf(buf, "prims/GSet=%.1f GSets/GState=%.1f",
+                d->gsets ? (float)d->prims / d->gsets : 0.0f,
+                d->gstates ? (float)d->gsets / d->gstates : 0.0f);
+        stats_text(x0 + 110, t, buf);
+        t -= STATS_LINE;
+        sprintf(buf, "colors=%d normals=%d texcoords=%d Attr Bytes=%d", d->colors, d->normals,
+                d->texcoords, 12 * d->verts + 16 * d->colors + 12 * d->normals + 8 * d->texcoords);
+        stats_text(x0 + 110, t, buf);
+        t -= STATS_LINE;
+        sprintf(buf, "gsets=%d flat=%d transp=%d bboards=%d", d->gsets, d->flat, d->transp, d->bbgsets);
+        stats_text(x0 + 110, t, buf);
+
+        /* the triangles by length of strip */
+        for (i = 1; i < 15; i++) {
+            tris += d->striplen[i];
+            if (d->striplen[i] > maxp)
+                maxp = d->striplen[i];
+        }
+        t -= STATS_LINE;
+        for (i = 1; i < 15; i++) {
+            sprintf(buf, "%d%%", tris ? (100 * d->striplen[i] + tris / 2) / tris : 0);
+            stats_text(hx0 + (i - 1) * cw, t, buf);
+        }
+        t -= 4;
+        glColor3f(0.9f, 0.9f, 0.1f);
+        for (i = 1; i < 15; i++) {
+            float bx = hx0 + (i - 1) * cw;
+            glRectf(bx, t - bh * d->striplen[i] / maxp, bx + cw - 10, t);
+        }
+        t -= bh + STATS_LINE;
+        glColor3f(1, 1, 1);
+        stats_text(x0 + 6, t + 2, "Tris");
+        for (i = 1; i < 15; i++) {
+            sprintf(buf, i < 14 ? "%d" : "%d+", i);
+            stats_text(hx0 + (i - 1) * cw + 4, t, buf);
+        }
+        t -= STATS_LINE;
+        stats_text(hx0 + 2 * cw, t, "Strip Lengths");
+        t -= 6;
+        stats_hline(x0, x1, t);
+
+        /* the state */
+        glColor3f(1, 1, 1);
+        t -= STATS_LINE;
+        stats_text(x0 + 6, t, "State:");
+        sprintf(buf, "gstates=%d textures=%d transp=%d", d->gstates, d->textures, d->transp);
+        stats_text(x0 + 110, t, buf);
+        t -= STATS_LINE;
+        sprintf(buf, "decals=%d lights=%d", d->nodes[PFNODE_LAYER], d->nodes[PFNODE_LSOURCE]);
+        stats_text(x0 + 110, t, buf);
+        t -= 6;
+        stats_hline(x0, x1, t);
+
+        /* the matrices */
+        glColor3f(1, 1, 1);
+        t -= STATS_LINE;
+        stats_text(x0 + 6, t, "Xform:");
+        sprintf(buf, "matrix: push=%d pop=%d load=%d mult=%d", d->push, d->pop, d->load, d->mult);
+        stats_text(x0 + 110, t, buf);
+        t -= 6;
+        stats_box(x0, top, x1, t);
     }
-    glColor4f(1, 1, 1, 0.8f);
-    glVertex2f((float)gx, gy + gh / 2.0f); glVertex2f((float)(gx + gw), gy + gh / 2.0f);
-    glEnd();
 
-    glColor4f(1, 1, 1, 1);
-    y = gy + gh + 6;
-    if (lines > 2) {
-        sprintf(buf, "%d geosets  %d prims  %d verts", fs->gsets, fs->prims, fs->verts);
-        pfuiDrawText((float)gx, (float)y, buf, 0);
-        y += 14;
+    if (fs->classes & PFFSTATS_ENDB) {
+        static const struct { const char *name; int type; } col1[] = {
+            { "Groups=", PFNODE_GROUP }, { "Geodes=", PFNODE_GEODE },
+            { "Sequences=", PFNODE_SEQUENCE }, { "SCSs=", PFNODE_SCS }, { "DCSs=", PFNODE_DCS }
+        }, col2n[] = {
+            { "Bboards=", PFNODE_BBOARD }, { "LODs=", PFNODE_LOD }, { "Layers=", PFNODE_LAYER },
+            { "Switches=", PFNODE_SWITCH }, { "LightSources=", PFNODE_LSOURCE }
+        };
+        int total = 0;
+        for (i = 0; i < 16; i++)
+            total += d->nodes[i];
+        top = t;
+        glColor3f(1, 1, 1);
+        t -= STATS_LINE;
+        stats_text(x0 + 6, t, "Nodes Visible:");
+        cx = t;
+        t -= STATS_LINE;
+        sprintf(buf, "Total=%6d", total);
+        stats_text(x0 + 70, t, buf);
+        for (i = 0; i < 5; i++) {
+            t -= STATS_LINE;
+            sprintf(buf, "%-11s%5d", col1[i].name, d->nodes[col1[i].type]);
+            stats_text(x0 + 70, t, buf);
+            sprintf(buf, "%-14s%5d", col2n[i].name, d->nodes[col2n[i].type]);
+            stats_text(col2, cx - STATS_LINE * (i + 1), buf);
+        }
+        t -= 6;
+        stats_box(x0, top, x1, t);
     }
-    sprintf(buf, "app %.1f  cull %.1f  draw %.1f  frame %.1f ms",
-            fs->ms_app, fs->ms_cull, fs->ms_draw, fs->ms_frame);
-    glColor4f(0.8f, 0.9f, 1, 1);
-    pfuiDrawText((float)gx, (float)y, buf, 0);
-    y += 14;
-    sprintf(buf, "%.1f Hz (target %.0f Hz)", fs->fps, frame_rate);
-    glColor4f(1, 1, 0.4f, 1);
-    pfuiDrawText((float)gx, (float)y, buf, 0);
 
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();

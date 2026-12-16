@@ -923,7 +923,9 @@ void pfInheritState(const pfGeoState *gs)
     inh_cullface = gs && gs->cullface != ~0U ? gs->cullface : 0;
 }
 
-static int draw_gsets, draw_prims_n, draw_verts;
+static pfDrawStats dstats;
+static const pfGeoState *last_gstate;
+static const pfTexture *last_tex;
 static int force_color;
 static float forced_color[4];
 
@@ -936,11 +938,65 @@ void pfForceColor(const float *rgba)
 
 void pfGetDrawCounts(int *gsets, int *prims, int *verts, int reset)
 {
-    if (gsets) *gsets = draw_gsets;
-    if (prims) *prims = draw_prims_n;
-    if (verts) *verts = draw_verts;
+    if (gsets) *gsets = dstats.gsets;
+    if (prims) *prims = dstats.prims;
+    if (verts) *verts = dstats.verts;
     if (reset)
-        draw_gsets = draw_prims_n = draw_verts = 0;
+        pfGetDrawStats(NULL, 1);
+}
+
+void pfGetDrawStats(pfDrawStats *s, int reset)
+{
+    if (s)
+        *s = dstats;
+    if (reset) {
+        memset(&dstats, 0, sizeof(dstats));
+        last_gstate = NULL;
+        last_tex = NULL;
+    }
+}
+
+/* the count of an attribute sent for the binding */
+static int attr_count(const pfGeoSet *g, int attr, int verts)
+{
+    if (!g->attr[attr])
+        return 0;
+    switch (g->bind[attr]) {
+    case PFGS_PER_VERTEX: return verts;
+    case PFGS_PER_PRIM: return g->nprims;
+    case PFGS_OVERALL: return 1;
+    }
+    return 0;
+}
+
+static void count_gset(const pfGeoSet *g, int verts)
+{
+    int p, n, t;
+    for (p = 0; p < g->nprims; p++) {
+        n = g->lengths ? g->lengths[p] : 0;
+        switch (g->prim) {
+        case PFGS_POINTS: dstats.points++; break;
+        case PFGS_LINES: dstats.lines++; break;
+        case PFGS_LINESTRIPS: case PFGS_FLAT_LINESTRIPS: dstats.lines += n > 1 ? n - 1 : 0; break;
+        case PFGS_TRIS: dstats.tris++; dstats.striplen[1]++; break;
+        case PFGS_QUADS: dstats.tris += 2; dstats.striplen[2] += 2; break;
+        case PFGS_POLYS: dstats.tris += n > 2 ? n - 2 : 0; break;
+        case PFGS_TRISTRIPS: case PFGS_FLAT_TRISTRIPS: case PFGS_TRIFANS:
+            t = n > 2 ? n - 2 : 0;
+            dstats.tris += t;
+            dstats.strips++;
+            dstats.striptris += t;
+            dstats.striplen[t < 14 ? t : 14] += t;
+            break;
+        }
+    }
+    dstats.colors += attr_count(g, PFGS_COLOR4, verts);
+    dstats.normals += attr_count(g, PFGS_NORMAL3, verts);
+    dstats.texcoords += attr_count(g, PFGS_TEXCOORD2, verts);
+    if (g->flatshade || g->prim == PFGS_FLAT_TRISTRIPS || g->prim == PFGS_FLAT_LINESTRIPS)
+        dstats.flat++;
+    if (g->gstate && g->gstate->transparency > 0)
+        dstats.transp++;
 }
 
 static void apply_gstate(const pfGeoState *gs)
@@ -1100,12 +1156,17 @@ void pfDrawGSet(pfGeoSet *g)
 {
     if (!g)
         return;
-    if (g->gstate)
+    if (g->gstate) {
+        if (g->gstate != last_gstate)
+            dstats.gstates++;
+        last_gstate = g->gstate;
         apply_gstate(g->gstate);
+    }
     draw_prims(g);
-    draw_gsets++;
-    draw_prims_n += g->nprims;
-    draw_verts += gset_vertex_count(g);
+    dstats.gsets++;
+    dstats.prims += g->nprims;
+    dstats.verts += gset_vertex_count(g);
+    count_gset(g, gset_vertex_count(g));
 }
 
 /* --- textures ----------------------------------------------------------- */
@@ -1376,6 +1437,9 @@ void pfApplyTex(pfTexture *t)
 {
     if (!t || !t->image)
         return;
+    if (t != last_tex)
+        dstats.textures++;
+    last_tex = t;
     if (!t->gl_id) {
         glGenTextures(1, &t->gl_id);
         glBindTexture(GL_TEXTURE_2D, t->gl_id);
@@ -1480,6 +1544,9 @@ static void draw_billboard(pfGeoSet *g, const pfVec3 pos)
         glRotatef((float)PF_RAD2DEG(atan2(dx, -dy)), 0, 0, 1);
     pfDrawGSet(g);
     glPopMatrix();
+    dstats.push++;
+    dstats.pop++;
+    dstats.mult++;
 }
 
 /*
@@ -1557,6 +1624,7 @@ static void flush_transp(void)
     glDepthFunc(GL_LEQUAL);
     for (i = 0; i < transp_n; i++) {
         glLoadMatrixf(transp_items[i].mv);
+        dstats.load++;
         glDepthMask(transp_items[i].g->gstate->alphafunc ? GL_TRUE : GL_FALSE);
         if (transp_items[i].bbpos)
             draw_billboard(transp_items[i].g, transp_items[i].bbpos);
@@ -1576,7 +1644,12 @@ static void draw_node(pfNode *n, int depth)
     if (n->type == PFNODE_DCS || n->type == PFNODE_SCS) {
         glPushMatrix();
         glMultMatrixf(&n->mat[0][0]);
+        dstats.push++;
+        dstats.pop++;
+        dstats.mult++;
     }
+    if (draw_pass == 0 && n->type >= 0 && n->type < 16)
+        dstats.nodes[n->type]++;
     if (n->type == PFNODE_LSOURCE && draw_pass == 0)
         place_light(n->lsource);
     for (i = 0; i < n->ngsets; i++) {
@@ -1584,6 +1657,8 @@ static void draw_node(pfNode *n, int depth)
         int transp = g->gstate && (g->gstate->transparency > 0 || g->gstate->lpoint > 0);
         if (transp != draw_pass)
             continue;
+        if (n->type == PFNODE_BBOARD)
+            dstats.bbgsets++;
         if (draw_pass) {
             queue_transp(g, n->type == PFNODE_BBOARD && n->bbpos ? n->bbpos[i] : NULL);
             continue;

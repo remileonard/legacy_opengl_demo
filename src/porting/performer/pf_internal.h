@@ -64,6 +64,17 @@ struct pfFrameStats {
     double sum_frame, sum_app, sum_cull, sum_draw;
     float fps, ms_frame, ms_app, ms_cull, ms_draw;
     int gsets, prims, verts;
+    /* the process times of the last frames for the graph: the start and
+     * the end of isect, app, cull and draw, and the frame numbers */
+    double proc[PFI_STATS_FRAMES][4][2];
+    int number[PFI_STATS_FRAMES];
+    double sum_isect;
+    float ms_isect;
+    /* the frames of the last update and those that took too long: in
+     * total, and for app, cull and draw */
+    int nframes, misses, misses_acd, cur_misses, cur_misses_acd;
+    /* what was drawn in the last frame of the update */
+    pfDrawStats draw_stats;
 };
 
 struct pfChannel {

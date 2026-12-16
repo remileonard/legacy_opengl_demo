@@ -440,6 +440,23 @@ void pfForceColor(const float *rgba);
 /* what pfDrawGSet drew since the last reset */
 void pfGetDrawCounts(int *gsets, int *prims, int *verts, int reset);
 
+/* the statistics of the drawing, as the graphics and database statistics
+ * of Performer (pfDrawChanStats) */
+typedef struct pfDrawStats {
+    int gsets, prims, verts;
+    int tris, lines, points;
+    int strips, striptris;          /* triangle strips and fans */
+    int striplen[15];               /* the triangles by length of strip: 1..13, 14 and more */
+    int colors, normals, texcoords; /* the attributes sent */
+    int flat, transp;               /* geosets */
+    int gstates, textures;          /* the changes of geostate and of texture */
+    int nodes[16];                  /* the nodes drawn, by type */
+    int bbgsets;                    /* the geosets of the billboards */
+    int push, pop, load, mult;      /* the matrices */
+} pfDrawStats;
+/* what was drawn since the last reset */
+void pfGetDrawStats(pfDrawStats *s, int reset);
+
 /* draws a scene with the current OpenGL projection and modelview */
 void pfDrawScene(pfNode *root, double time);
 /* one pass of pfDrawScene: 0 opaque geometry, 1 transparent geometry */
