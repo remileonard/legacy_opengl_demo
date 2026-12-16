@@ -1471,7 +1471,7 @@ static void read_data_file(t_body *body)
             stall_message("Please Wait: Loading Data File", 0.4, 0.5);
 
             body->land = mem_ele_ptr;
-            fread(body->land, bytes, body->ptr->lxsize * body->ptr->lysize, fd);
+            fread(body->land, 1, bytes, fd); /* bytes is the file size */
             fclose(fd);
         } else {
             printf("USER ERROR: Data file not found: %s\n", datatrail(body->ptr->elev));
@@ -1493,7 +1493,7 @@ static void read_data_file(t_body *body)
             stall_message("Please Wait: Loading Data File", 0.4, 0.5);
 
             body->colr = mem_col_ptr;
-            fread(body->colr, bytes, body->ptr->cxsize * body->ptr->cysize, fd);
+            fread(body->colr, 1, bytes, fd); /* bytes is the file size */
             fclose(fd);
         }
 
