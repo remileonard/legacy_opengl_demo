@@ -1,7 +1,9 @@
-# Certain Impact: the viewer and the game reuse the Performer layer of Mekton
-set(PF_DIR ${CMAKE_SOURCE_DIR}/src/mekton)
-set(CIMPACT_VIEW_SOURCES cimpact_view.c fst.c fst.h ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
-set(CIMPACT_SOURCES ci_main.c ci_plane.c ci_world.c ci.h vg.c vg.h jpeg.c jpeg.h fst.c fst.h
+# Certain Impact: the viewer and the game run on the Performer layer and on
+# the Vega layer of src/porting
+set(PF_DIR ${CMAKE_SOURCE_DIR}/src/porting/performer)
+set(VG_DIR ${CMAKE_SOURCE_DIR}/src/porting/vega)
+set(CIMPACT_VIEW_SOURCES cimpact_view.c ${VG_DIR}/fst.c ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
+set(CIMPACT_SOURCES ci_main.c ci_plane.c ci_world.c ci.h jpeg.c jpeg.h ${VG_DIR}/vg.c ${VG_DIR}/fst.c
     ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
 
 foreach(target cimpact_view cimpact)
@@ -21,7 +23,7 @@ foreach(target cimpact_view cimpact)
     else()
         target_link_libraries(${target} $<IF:$<TARGET_EXISTS:FreeGLUT::freeglut>,FreeGLUT::freeglut,FreeGLUT::freeglut_static> OpenGL::GLU OpenGL::GL m)
     endif()
-    target_include_directories(${target} PRIVATE ${PF_DIR} ${OPENGL_INCLUDE_DIRS} ${GLUT_INCLUDE_DIRS})
+    target_include_directories(${target} PRIVATE ${PF_DIR} ${VG_DIR} ${OPENGL_INCLUDE_DIRS} ${GLUT_INCLUDE_DIRS})
     target_compile_options(${target} PRIVATE ${OPENGL_CFLAGS} ${GLUT_CFLAGS})
     target_link_options(${target} PRIVATE ${OPENGL_LDFLAGS} ${GLUT_LDFLAGS})
 endforeach()

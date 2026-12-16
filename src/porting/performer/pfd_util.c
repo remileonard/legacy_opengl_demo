@@ -9,7 +9,7 @@
 #include <ctype.h>
 #include <math.h>
 
-/* the Designer's Workbench loader of the F-18 demo (src/f18/dwb.c) */
+/* the Designer's Workbench loader of the F-18 demo (dwb.c) */
 pfNode *pfdLoadFile_dwb(const char *file);
 pfNode *pfdLoadFile_obj(const char *file);
 /* OpenFlight (pfd_flt.c) */

@@ -6,7 +6,8 @@ Mekton is a mech combat demo written by Silicon Graphics in 1996 on top of
 IRIS Performer 2.0. Its scenes (arenas, colony, city, mechs, explosions) are
 stored in Performer's binary format, `.pfb`. `mekton_view` loads and draws
 them with OpenGL 1.x and GLUT. `mekton` is the game itself, rebuilt from the
-IRIX executable on top of a small Performer compatibility layer (`pf.c`).
+IRIX executable on top of a small Performer compatibility layer
+(`src/porting/performer/pf.c`).
 
 ## How this port was made
 
@@ -21,7 +22,7 @@ Performer's `.pfb` format was never documented. Its layout was rebuilt from
   codes (primitive types, bindings, cull faces, alpha functions, sequence
   modes, ...).
 
-`pfb.c` reads all the chunk types used by Mekton:
+`src/porting/performer/pfb.c` reads all the chunk types used by Mekton:
 
 | Type | Content |
 | --- | --- |

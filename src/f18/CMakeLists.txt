@@ -1,8 +1,11 @@
 # F-18 demo (Performer 2.2 and Coryphaeus EasyScene): the viewer of the
-# Designer's Workbench files and the demo reuse the Performer layer of Mekton
-set(PF_DIR ${CMAKE_SOURCE_DIR}/src/mekton)
-set(F18_VIEW_SOURCES f18_view.c dwb.c dwb.h ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
-set(F18_SOURCES f18.c escene.c escene.h flight.c flight.h effects.c effects.h drt.c drt.h dwb.c dwb.h ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
+# Designer's Workbench files and the demo run on the Performer layer and on
+# the EasyScene layer of src/porting
+set(PF_DIR ${CMAKE_SOURCE_DIR}/src/porting/performer)
+set(ES_DIR ${CMAKE_SOURCE_DIR}/src/porting/easyscene)
+set(F18_VIEW_SOURCES f18_view.c ${PF_DIR}/dwb.c ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
+set(F18_SOURCES f18.c flight.c flight.h effects.c effects.h ${ES_DIR}/escene.c ${ES_DIR}/drt.c
+    ${PF_DIR}/dwb.c ${PF_DIR}/pf.c ${PF_DIR}/pfb.c)
 
 foreach(target f18_view f18)
     if(target STREQUAL "f18")
@@ -21,7 +24,7 @@ foreach(target f18_view f18)
     else()
         target_link_libraries(${target} $<IF:$<TARGET_EXISTS:FreeGLUT::freeglut>,FreeGLUT::freeglut,FreeGLUT::freeglut_static> OpenGL::GLU OpenGL::GL m)
     endif()
-    target_include_directories(${target} PRIVATE ${PF_DIR} ${OPENGL_INCLUDE_DIRS} ${GLUT_INCLUDE_DIRS})
+    target_include_directories(${target} PRIVATE ${PF_DIR} ${ES_DIR} ${OPENGL_INCLUDE_DIRS} ${GLUT_INCLUDE_DIRS})
     target_compile_options(${target} PRIVATE ${OPENGL_CFLAGS} ${GLUT_CFLAGS})
     target_link_options(${target} PRIVATE ${OPENGL_LDFLAGS} ${GLUT_LDFLAGS})
 endforeach()

@@ -4,7 +4,7 @@
  * Designer's Workbench is the modeler of Coryphaeus Software; the demo
  * (Performer 2.2 and Coryphaeus EasyScene) loads its models, its terrains
  * and its cockpit with pfdLoadFile_dwb.  This loader builds the same kind
- * of graph on the Performer layer of Mekton (src/mekton/pf.c).
+ * of graph on the Performer layer (pf.c).
  */
 #ifndef DWB_H
 #define DWB_H

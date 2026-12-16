@@ -29,10 +29,11 @@ Performer is replaced by a layer on top of OpenGL 1.x and freeglut.
 
 On Windows, `win32/` adds a `getopt`.
 
-The scene graph, the geosets, the textures, the intersections and the
-`.pfb` loader are those of Mekton, in [`src/mekton/pf.c`](../mekton/pf.c).
-The `.dwb` loader is the one of the F-18 demo,
-[`src/f18/dwb.c`](../f18/dwb.c).
+The scene graph, the geosets, the textures and the intersections are in
+[`pf.c`](../porting/performer/pf.c), shared with Mekton, Certain Impact and
+the F-18 demo. The `.pfb` loader is
+[`pfb.c`](../porting/performer/pfb.c) and the `.dwb` loader is
+[`dwb.c`](../porting/performer/dwb.c).
 
 The layer is made of these files:
 

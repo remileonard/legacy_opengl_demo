@@ -4,7 +4,7 @@
  * code) compiled unchanged.
  *
  * The scene graph, the geosets and the loaders are the Performer layer of
- * Mekton (src/mekton/pf.h); this header adds the rest of the API used by
+ * Mekton (src/porting/performer/pf.h); this header adds the rest of the API used by
  * the samples: pipes, windows and channels, the frame loop, the Earth/sky
  * and the fog, frustums, statistics, strings and the libpr state calls.
  *
@@ -60,7 +60,7 @@ typedef unsigned long ulong;
 #include <stdlib.h>
 #include <string.h>
 
-#include "../../../../mekton/pf.h"
+#include "../../pf.h"
 
 #ifndef TRUE
 #define TRUE 1

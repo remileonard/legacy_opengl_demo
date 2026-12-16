@@ -136,7 +136,7 @@ A 1996 F-18 demo built on IRIS Performer 2.2 and Coryphaeus EasyScene. `f18` run
 See [src/f18/README.md](src/f18/README.md) for the file format and the controls. The F-18 data files are in `data/f18`.
 
 ### 🛫 Perfly (IRIS Performer 2.0)
-The database fly-through of IRIS Performer 2.0. Its original sources and the code shared by the Performer samples are built unchanged, on a Performer compatibility layer over OpenGL and freeglut (`src/porting/performer`). It reuses the scene graph of Mekton and the loaders of Mekton and the F-18 demo. Features:
+The database fly-through of IRIS Performer 2.0. Its original sources and the code shared by the Performer samples are built unchanged, on a Performer compatibility layer over OpenGL and freeglut (`src/porting/performer`). Its scene graph and its `.pfb` and `.dwb` loaders are shared with Mekton and the F-18 demo. Features:
 - Loads `.pfb` (Mekton), `.dwb` (F-18), `.obj` (Wavefront) and `.flt` (OpenFlight 14.2 and older) files
 - Trackball, drive and fly motion with collisions
 - The GUI panel of libpfutil: buttons, menus, switches, sliders
@@ -298,11 +298,13 @@ legacy_opengl_demo/
     ├── gl_puzzle/         # 3D puzzle game
     ├── ideas/             # SGI Ideas demo
     ├── insect/            # Insect animation demo
-    ├── mekton/            # Mekton game and scene viewer (IRIS Performer .pfb loader)
-    ├── cimpact/           # Certain Impact game and model viewer (Vega .fst loader)
-    ├── f18/               # F-18 demo: EasyScene scripts, Designer's Workbench .dwb loader, viewer
+    ├── mekton/            # Mekton game and scene viewer
+    ├── cimpact/           # Certain Impact game and model viewer
+    ├── f18/               # F-18 demo and viewer
     ├── perfly/            # Performer 2.0 perfly and its common code, unchanged
-    ├── porting/performer/ # IRIS Performer 2.0 layer (libpf, libpfutil, libpfui, libpfdu) for perfly
+    ├── porting/performer/ # IRIS Performer layer: scene graph, .pfb, .dwb and .flt loaders, libpfutil, libpfui, libpfdu
+    ├── porting/vega/      # Paradigm Vega layer and its .fst loader (Certain Impact)
+    ├── porting/easyscene/ # Coryphaeus EasyScene layer and the .drt files (F-18)
     ├── libtk/             # TK toolkit (X11/GLX to GLUT port)
     ├── roller_coaster/    # Roller coaster simulation
     └── smooth/            # Model viewer

@@ -4,7 +4,8 @@ Certain Impact! is a World War I air combat demo written by Paradigm
 Simulation in 1996 with its Vega and AudioWorks toolkits, on top of IRIS
 Performer. This directory holds a port of the game (`cimpact`) and a viewer
 for its models (`cimpact_view`), both with OpenGL 1.x and GLUT, using the
-Performer layer written for Mekton (`src/mekton/pf.c`).
+Performer layer (`src/porting/performer/pf.c`) and the Vega layer
+(`src/porting/vega`).
 
 ## The game
 
@@ -15,7 +16,7 @@ flight model of the player), `vgEnemyAirPlane`, `vgBattleRegion`,
 `vgBlimp`, `vgMachGunPair`, `vgBombs`, `vgCockPit`, `vgSelections`... Their
 logic is in `ci_main.c`, `ci_plane.c` and `ci_world.c`.
 
-`vg.c` is a small compatibility layer for the parts of Vega the game uses:
+`src/porting/vega/vg.c` is a small compatibility layer for the parts of Vega the game uses:
 the application definition file (`cimpact.adf`: objects, files, positions,
 isect classes, DIS appearance mappings, scenes, environment), copies of
 objects, parts, intersections against the scenes (segments with class
