@@ -75,6 +75,19 @@ struct pfFrameStats {
     int nframes, misses, misses_acd, cur_misses, cur_misses_acd;
     /* what was drawn in the last frame of the update */
     pfDrawStats draw_stats;
+    /* Pipe: the time of the graphics pipe (GPU) of each frame, in the
+     * time of pfGetTime, 0 while it is not known */
+    double gfx[PFI_STATS_FRAMES][2];
+    double sum_gfx;
+    int n_gfx;
+    float ms_gfx;
+    /* Fill: the pixels of the channel by depth complexity (8 for 8 and
+     * more), the fragments, the largest depth complexity; the class
+     * modes of PFSTATSHW_GFXPIPE_FILL */
+    int fill_hist[9];
+    int fill_pixels, fill_max;
+    double fill_frags;
+    unsigned int fill_modes;
 };
 
 struct pfChannel {
@@ -155,6 +168,7 @@ struct pfList {
 int pfiNumPipes(void);
 int pfiNumChans(void);
 pfChannel *pfiChan(int i);
+int pfiGfxTimesSupported(void);
 /* the pixel rectangle of a channel in its window */
 void pfiChanRect(pfChannel *c, int *x, int *y, int *w, int *h);
 /* the OpenGL projection and modelview of a channel */

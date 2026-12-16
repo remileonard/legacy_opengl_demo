@@ -408,14 +408,23 @@ The GUI panel holds:
   The **Gfx** mode adds the geometry drawn (triangles, strips and their
   lengths, attributes, geosets), the state, the matrices and the visible
   nodes. The layer does not cull, so the cull statistics are not shown.
+  The **Pipe** mode adds a `gfx` row to the graph and `gfx=` to the
+  times: the time of the graphics pipe (GPU), measured with GL timer
+  queries (GL 3.3 or `ARB_timer_query`). The **Fill** mode shows the
+  depth complexity: the stencil buffer counts the fragments of each
+  pixel, the channel is drawn in false colors (black 0, blue 1, light
+  blue 2, cyan 3, green 4, yellow 5, orange 6, red 7, white 8 and more),
+  and a Fill section gives the pixels, the fragments, the average and
+  the maximum depth complexity and the part of the pixels for each
+  color.
 - **Optimizations.** The scene-graph optimizations of libpfdu (sharing,
   flattening, layers, billboards) keep the graph as it is.
 - **Writing files.** Only the ASCII listing (`-w file.out`) can be written.
 - **Welcome text.** The 3D text needs Performer's `.of` font files, which
   are not present. The welcome message is drawn as text, which is what
   perfly itself does when the font is missing.
-- **Anti-aliasing.** The fill statistics, multisampling and anti-aliasing
-  widgets are not offered. The queried features say there is no
+- **Anti-aliasing.** The multisampling and anti-aliasing widgets are not
+  offered. The queried features say there is no
   multisampling.
 - **A guarded uninitialized pointer.** `updateStats` (perfly.c) can pass
   an uninitialized `pfFrameStats` pointer when the statistics are printed

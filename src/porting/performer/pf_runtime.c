@@ -334,7 +334,7 @@ pfWindow *pfOpenNewNoPortWin(const char *name, int screen)
     (void)screen;
     pfInit();
     w->type = PFI_TYPE_WIN;
-    glutInitDisplayMode(GLUT_RGBA | GLUT_DOUBLE | GLUT_DEPTH);
+    glutInitDisplayMode(GLUT_RGBA | GLUT_DOUBLE | GLUT_DEPTH | GLUT_STENCIL);
     glutInitWindowSize(16, 16);
     w->glutwin = glutCreateWindow(name ? name : "Query");
     glutDisplayFunc(display_nothing);
@@ -464,7 +464,7 @@ void pfOpenPWin(pfPipeWindow *pw)
         return;
     }
     pfInit();
-    glutInitDisplayMode(GLUT_RGBA | GLUT_DOUBLE | GLUT_DEPTH);
+    glutInitDisplayMode(GLUT_RGBA | GLUT_DOUBLE | GLUT_DEPTH | GLUT_STENCIL);
     glutInitWindowPosition(pw->xo, pw->yo);
     glutInitWindowSize(pw->xs, pw->ys);
     pw->glutwin = glutCreateWindow(pw->name);
@@ -1310,6 +1310,203 @@ int pfSync(void)
 }
 
 /* proc: the start and the end of isect, app, cull and draw */
+/* --- Pipe statistics: the time of the graphics pipe ---------------------------------------- */
+
+/* The GPU writes a time stamp when it starts and when it ends the
+ * drawing of the window (GL timer queries, GL 3.3 or ARB_timer_query).
+ * The result comes some frames later; it goes to the statistics of the
+ * frame it measures, in the time of pfGetTime. */
+#ifndef GL_TIMESTAMP
+#define GL_TIMESTAMP 0x8E28
+#endif
+#ifndef GL_QUERY_RESULT
+#define GL_QUERY_RESULT 0x8866
+#endif
+#ifndef GL_QUERY_RESULT_AVAILABLE
+#define GL_QUERY_RESULT_AVAILABLE 0x8867
+#endif
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+typedef long long pfiInt64;
+typedef unsigned long long pfiUInt64;
+typedef void(APIENTRY *pfiGenQueriesFn)(GLsizei n, GLuint *ids);
+typedef void(APIENTRY *pfiQueryCounterFn)(GLuint id, GLenum target);
+typedef void(APIENTRY *pfiGetQueryObjectivFn)(GLuint id, GLenum pname, GLint *v);
+typedef void(APIENTRY *pfiGetQueryObjectui64vFn)(GLuint id, GLenum pname, pfiUInt64 *v);
+typedef void(APIENTRY *pfiGetInteger64vFn)(GLenum pname, pfiInt64 *v);
+
+#define GFX_QUERIES 8
+static int gfx_state; /* 0: not tried, 1: ready, -1: not supported */
+static pfiGenQueriesFn gen_queries;
+static pfiQueryCounterFn query_counter;
+static pfiGetQueryObjectivFn get_query_iv;
+static pfiGetQueryObjectui64vFn get_query_ui64v;
+static pfiGetInteger64vFn get_integer64v;
+static GLuint gfx_query[GFX_QUERIES][2];
+static int gfx_frame[GFX_QUERIES]; /* the frame of each pair, 0 when free */
+static int gfx_slot = -1;          /* the pair of this frame */
+static double gfx_offset;          /* pfGetTime - the time of the GPU */
+
+static int gfx_init(void)
+{
+    const char *version = (const char *)glGetString(GL_VERSION);
+    const char *ext = (const char *)glGetString(GL_EXTENSIONS);
+    int major = 0, minor = 0;
+    if (version)
+        sscanf(version, "%d.%d", &major, &minor);
+    if (major * 10 + minor < 33 && !(ext && strstr(ext, "GL_ARB_timer_query")))
+        return -1;
+    gen_queries = (pfiGenQueriesFn)glutGetProcAddress("glGenQueries");
+    query_counter = (pfiQueryCounterFn)glutGetProcAddress("glQueryCounter");
+    get_query_iv = (pfiGetQueryObjectivFn)glutGetProcAddress("glGetQueryObjectiv");
+    get_query_ui64v = (pfiGetQueryObjectui64vFn)glutGetProcAddress("glGetQueryObjectui64v");
+    get_integer64v = (pfiGetInteger64vFn)glutGetProcAddress("glGetInteger64v");
+    if (!gen_queries || !query_counter || !get_query_iv || !get_query_ui64v || !get_integer64v)
+        return -1;
+    gen_queries(2 * GFX_QUERIES, &gfx_query[0][0]);
+    return 1;
+}
+
+int pfiGfxTimesSupported(void) { return gfx_state > 0; }
+
+/* the GPU time of a frame goes to the statistics of the channels */
+static void gfx_store(int frame, double a, double b)
+{
+    int i, n;
+    for (i = 0; i < nchans; i++) {
+        pfFrameStats *fs = &chans[i]->fstats;
+        for (n = 0; n < fs->count && n < 16; n++) {
+            int k = (fs->last - n + PFI_STATS_FRAMES) % PFI_STATS_FRAMES;
+            if (fs->number[k] == frame) {
+                fs->gfx[k][0] = a;
+                fs->gfx[k][1] = b;
+                fs->sum_gfx += b - a;
+                fs->n_gfx++;
+                break;
+            }
+        }
+    }
+}
+
+/* before the drawing of the window: the results that came, and the
+ * time stamp of the start */
+static void gfx_begin(void)
+{
+    pfiInt64 now;
+    int s;
+    gfx_slot = -1;
+    if (gfx_state == 0)
+        gfx_state = gfx_init();
+    if (gfx_state < 0)
+        return;
+    for (s = 0; s < GFX_QUERIES; s++) {
+        GLint ready = 0;
+        pfiUInt64 a, b;
+        if (!gfx_frame[s])
+            continue;
+        get_query_iv(gfx_query[s][1], GL_QUERY_RESULT_AVAILABLE, &ready);
+        if (!ready)
+            continue;
+        get_query_ui64v(gfx_query[s][0], GL_QUERY_RESULT, &a);
+        get_query_ui64v(gfx_query[s][1], GL_QUERY_RESULT, &b);
+        gfx_store(gfx_frame[s], a * 1e-9 + gfx_offset, b * 1e-9 + gfx_offset);
+        gfx_frame[s] = 0;
+    }
+    s = frame_count % GFX_QUERIES;
+    if (gfx_frame[s])
+        return; /* the GPU is late: this frame is not measured */
+    get_integer64v(GL_TIMESTAMP, &now);
+    gfx_offset = pfGetTime() - now * 1e-9;
+    query_counter(gfx_query[s][0], GL_TIMESTAMP);
+    gfx_slot = s;
+}
+
+/* after the drawing of the window: the time stamp of the end */
+static void gfx_end(void)
+{
+    if (gfx_slot < 0)
+        return;
+    query_counter(gfx_query[gfx_slot][1], GL_TIMESTAMP);
+    gfx_frame[gfx_slot] = frame_count;
+    gfx_slot = -1;
+}
+
+/* --- Fill statistics: the depth complexity ------------------------------------------------- */
+
+/* The stencil buffer counts the fragments of each pixel while the
+ * channel is drawn. pfDrawChanStats reads the counts and shows the
+ * channel in false colors, one color by depth complexity. */
+static pfChannel *fill_chan;
+static const float fill_colors[9][3] = {
+    { 0, 0, 0 }, { 0, 0, 0.6f }, { 0, 0.4f, 1 }, { 0, 0.9f, 0.9f }, { 0, 0.8f, 0 },
+    { 0.9f, 0.9f, 0 }, { 1, 0.5f, 0 }, { 0.9f, 0, 0 }, { 1, 1, 1 }
+};
+
+static void fill_begin(pfChannel *c, int x, int y, int w, int h)
+{
+    GLint bits = 0;
+    glGetIntegerv(GL_STENCIL_BITS, &bits);
+    if (bits == 0)
+        return;
+    glPushAttrib(GL_SCISSOR_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x, y, w, h);
+    glStencilMask(0xff);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
+    glPopAttrib();
+    glEnable(GL_STENCIL_TEST);
+    glStencilFunc(GL_ALWAYS, 0, 0xff);
+    /* DEPTHCMP: the fragments that fail the depth test count too */
+    if (c->fstats.fill_modes & PFSTATSHW_GFXPIPE_FILL_DEPTHCMP)
+        glStencilOp(GL_KEEP, GL_INCR, GL_INCR);
+    else
+        glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
+    fill_chan = c;
+}
+
+/* the counting stops; when show, the counts are read and drawn */
+static void fill_end(pfChannel *c, int show)
+{
+    int x, y, w, h, i, n;
+    unsigned char *buf;
+    pfFrameStats *fs = &c->fstats;
+    if (fill_chan != c)
+        return;
+    fill_chan = NULL;
+    glDisable(GL_STENCIL_TEST);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    if (!show)
+        return;
+    pfiChanRect(c, &x, &y, &w, &h);
+    buf = (unsigned char *)malloc((size_t)w * h);
+    if (!buf)
+        return;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(x, y, w, h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+    memset(fs->fill_hist, 0, sizeof(fs->fill_hist));
+    fs->fill_pixels = w * h;
+    fs->fill_frags = 0;
+    fs->fill_max = 0;
+    for (i = 0; i < w * h; i++) {
+        n = buf[i];
+        fs->fill_frags += n;
+        if (n > fs->fill_max)
+            fs->fill_max = n;
+        fs->fill_hist[n < 8 ? n : 8]++;
+    }
+    free(buf);
+    /* the channel in false colors, in its own coordinates (0..w, 0..h) */
+    glEnable(GL_STENCIL_TEST);
+    for (n = 0; n < 9; n++) {
+        glStencilFunc(n < 8 ? GL_EQUAL : GL_LEQUAL, n, 0xff);
+        glColor3fv(fill_colors[n]);
+        glRectf(0, 0, (float)w, (float)h);
+    }
+    glDisable(GL_STENCIL_TEST);
+}
+
 static void stats_record(double tframe, double tapp, double tcull, double tdraw, double proc[4][2])
 {
     int i;
@@ -1320,6 +1517,7 @@ static void stats_record(double tframe, double tapp, double tcull, double tdraw,
         pfFrameStats *fs = &chans[i]->fstats;
         int k = fs->last = (fs->last + 1) % PFI_STATS_FRAMES;
         memcpy(fs->proc[k], proc, sizeof(fs->proc[k]));
+        fs->gfx[k][0] = fs->gfx[k][1] = 0;
         fs->number[k] = frame_count;
         fs->sum_isect += proc[0][1] - proc[0][0];
         if (tframe > target * 1.05)
@@ -1347,6 +1545,9 @@ static void stats_record(double tframe, double tapp, double tcull, double tdraw,
             fs->ms_cull = (float)(1000 * fs->sum_cull / n);
             fs->ms_draw = (float)(1000 * fs->sum_draw / n);
             fs->ms_isect = (float)(1000 * fs->sum_isect / n);
+            fs->ms_gfx = fs->n_gfx ? (float)(1000 * fs->sum_gfx / fs->n_gfx) : 0;
+            fs->sum_gfx = 0;
+            fs->n_gfx = 0;
             fs->nframes = fs->avg_frames;
             fs->misses = fs->cur_misses;
             fs->misses_acd = fs->cur_misses_acd;
@@ -1365,7 +1566,7 @@ static void stats_record(double tframe, double tapp, double tcull, double tdraw,
 int pfFrame(void)
 {
     double t0 = pfGetTime(), tapp, tcull = 0, tdraw = 0, t, proc[4][2];
-    int p, i;
+    int p, i, timed;
 
     tapp = last_frame_end >= 0 ? t0 - last_frame_end - last_sync_sleep : 0;
     if (tapp < 0)
@@ -1397,6 +1598,9 @@ int pfFrame(void)
         if (!pw->glutwin)
             continue;
         glutSetWindow(pw->glutwin);
+        timed = nchans && chans[0]->pipe->pwin == pw;
+        if (timed)
+            gfx_begin();
         for (i = 0; i < nchans; i++) {
             pfChannel *c = chans[i];
             pfChanFuncType f;
@@ -1416,14 +1620,19 @@ int pfFrame(void)
             glScissor(x, y, w, h);
             pfiChanProjection(c);
             pfiChanModelview(c);
+            if (c->fstats.classes & PFSTATSHW_ENGFXPIPE_FILL)
+                fill_begin(c, x, y, w, h);
             if ((f = chan_func(c, PFTRAV_DRAW)) != NULL) {
                 f(c, NULL);
             } else {
                 pfClearChan(c);
                 pfDraw();
             }
+            fill_end(c, 0); /* the stencil stops counting, if no stats were drawn */
             tdraw += pfGetTime() - t;
         }
+        if (timed)
+            gfx_end();
         cur_chan = NULL;
         if (nchans && chans[0]->master->pipe->pwin == pw)
             pfuiDrawVehicleName(chans[0]->master);
@@ -1490,7 +1699,14 @@ unsigned int pfGetFStatsClass(pfFrameStats *fs, unsigned int mask)
 
 void pfFStatsClassMode(pfFrameStats *fs, int cls, unsigned int mask, int val)
 {
-    (void)fs; (void)cls; (void)mask; (void)val;
+    /* only the modes of the fill statistics change what is shown */
+    if ((fs = valid_fstats(fs)) == NULL || !(cls & PFSTATSHW_GFXPIPE_FILL))
+        return;
+    switch (val) {
+    case PFSTATS_ON: fs->fill_modes |= mask; break;
+    case PFSTATS_SET: fs->fill_modes = mask; break;
+    default: fs->fill_modes &= ~mask; break;
+    }
 }
 
 void pfHlightMode(pfHighlight *h, unsigned int mode) { (void)h; (void)mode; }
@@ -1536,13 +1752,19 @@ static const char *phase_name(void)
 }
 
 /* the graph of the processes; its top at y, its height returned */
+/* the interval of a process in a frame; row 4 is the graphics pipe */
+static const double *stats_interval(pfFrameStats *fs, int k, int r)
+{
+    return r < 4 ? fs->proc[k][r] : fs->gfx[k];
+}
+
 static float stats_graph(pfFrameStats *fs, float x0, float x1, float y)
 {
-    static const char *rows[4] = { "isect", "app", "cull", "draw" };
-    static const char tags[4] = { 'i', 'a', 'c', 'd' };
+    static const char *rows[5] = { "isect", "app", "cull", "draw", "gfx" };
+    static const char tags[5] = { 'i', 'a', 'c', 'd', 'g' };
     const float rh = 22, lx = x0 + 6, gx0 = x0 + 56, gx1 = x1 - 6;
     double target = 1.0 / frame_rate, span, right;
-    int i, r, n;
+    int i, r, n, nrows = (fs->classes & PFFSTATS_ENGFXPFTIMES) ? 5 : 4;
     char buf[32];
     if (fs->count == 0)
         return 0;
@@ -1552,8 +1774,10 @@ static float stats_graph(pfFrameStats *fs, float x0, float x1, float y)
     span = 3 * (fs->ms_frame > 1000 * target ? fs->ms_frame / 1000.0 : target);
     right = fs->proc[fs->last][3][1];
     glColor3f(1, 1, 1);
-    for (r = 0; r < 4; r++)
+    for (r = 0; r < nrows; r++)
         stats_text(lx, y - rh * (r + 1) + 6, rows[r]);
+    if (nrows == 5 && !pfiGfxTimesSupported())
+        stats_text(gx0 + 4, y - rh * 5 + 6, "no GPU timer queries (GL 3.3) on this driver");
     /* the starts of the frames */
     glColor3f(0.1f, 0.9f, 0.1f);
     glBegin(GL_LINES);
@@ -1563,24 +1787,27 @@ static float stats_graph(pfFrameStats *fs, float x0, float x1, float y)
         if (px < gx0)
             break;
         glVertex2f(px, y);
-        glVertex2f(px, y - 4 * rh);
+        glVertex2f(px, y - nrows * rh);
     }
     glEnd();
     /* each process: high while it runs, with its frame */
-    for (r = 0; r < 4; r++) {
+    for (r = 0; r < nrows; r++) {
         float base = y - rh * (r + 1) + 4, high = base + 10, prev = gx0;
         glColor3f(1, 1, 1);
         for (n = 15; n >= 0; n--) {
             int k = (fs->last - n + PFI_STATS_FRAMES) % PFI_STATS_FRAMES;
+            const double *v = stats_interval(fs, k, r);
             float a, b;
-            if (n >= fs->count)
+            if (n >= fs->count || v[1] <= 0)
                 continue;
-            a = (float)(gx1 - (right - fs->proc[k][r][0]) / span * (gx1 - gx0));
-            b = (float)(gx1 - (right - fs->proc[k][r][1]) / span * (gx1 - gx0));
-            if (b < gx0)
+            a = (float)(gx1 - (right - v[0]) / span * (gx1 - gx0));
+            b = (float)(gx1 - (right - v[1]) / span * (gx1 - gx0));
+            if (b < gx0 || a > gx1)
                 continue;
             if (a < gx0)
                 a = gx0;
+            if (b > gx1)
+                b = gx1; /* the GPU can end after the end of the draw process */
             if (b < a + 1)
                 b = a + 1;
             glBegin(GL_LINE_STRIP);
@@ -1597,7 +1824,7 @@ static float stats_graph(pfFrameStats *fs, float x0, float x1, float y)
         glVertex2f(prev, base); glVertex2f(gx1, base);
         glEnd();
     }
-    return 4 * rh + 16;
+    return nrows * rh + 16;
 }
 
 void pfDrawChanStats(pfChannel *c)
@@ -1619,6 +1846,8 @@ void pfDrawChanStats(pfChannel *c)
     glLoadIdentity();
     pfBasicState();
     glDisable(GL_DEPTH_TEST);
+    /* Fill: the channel in false colors, under the statistics */
+    fill_end(c, 1);
     x1 = w - 8.0f;
     col2 = x0 + (x1 - x0) / 2;
 
@@ -1637,6 +1866,8 @@ void pfDrawChanStats(pfChannel *c)
     t -= STATS_LINE;
     sprintf(buf, "msecs: frame=%.1f app=%.1f cull=%.1f draw=%.1f isect=%.1f",
             fs->ms_frame, fs->ms_app, fs->ms_cull, fs->ms_draw, fs->ms_isect);
+    if ((fs->classes & PFFSTATS_ENGFXPFTIMES) && pfiGfxTimesSupported())
+        sprintf(buf + strlen(buf), " gfx=%.1f", fs->ms_gfx);
     stats_text(x0 + 6, t, buf);
     t -= STATS_LINE;
     sprintf(buf, "Frames=%d Misses: total=%d app+cull+draw=%d",
@@ -1748,6 +1979,39 @@ void pfDrawChanStats(pfChannel *c)
             stats_text(x0 + 70, t, buf);
             sprintf(buf, "%-14s%5d", col2n[i].name, d->nodes[col2n[i].type]);
             stats_text(col2, cx - STATS_LINE * (i + 1), buf);
+        }
+        t -= 6;
+        stats_box(x0, top, x1, t);
+    }
+
+    if (fs->classes & PFSTATSHW_ENGFXPIPE_FILL) {
+        GLint bits = 0;
+        glGetIntegerv(GL_STENCIL_BITS, &bits);
+        top = t;
+        glColor3f(1, 1, 1);
+        t -= STATS_LINE;
+        if (bits == 0) {
+            stats_text(x0 + 6, t, "Fill: no stencil buffer in this window");
+        } else {
+            int filled = fs->fill_pixels - fs->fill_hist[0];
+            float bx = x0 + 6, bw = (x1 - x0 - 12) / 9;
+            sprintf(buf, "Fill: pixels=%d filled=%d frags=%.0f  depth complexity: avg=%.2f "
+                         "(filled %.2f) max=%d",
+                    fs->fill_pixels, filled, fs->fill_frags,
+                    fs->fill_pixels ? fs->fill_frags / fs->fill_pixels : 0.0,
+                    filled ? fs->fill_frags / filled : 0.0, fs->fill_max);
+            stats_text(x0 + 6, t, buf);
+            /* the pixels by depth complexity, in their false color */
+            t -= STATS_LINE + 4;
+            for (i = 0; i < 9; i++) {
+                float px = bx + i * bw;
+                glColor3fv(fill_colors[i]);
+                glRectf(px, t - 2, px + 12, t + 10);
+                glColor3f(1, 1, 1);
+                sprintf(buf, "%d%s %4.1f%%", i, i == 8 ? "+" : "",
+                        fs->fill_pixels ? 100.0f * fs->fill_hist[i] / fs->fill_pixels : 0.0f);
+                stats_text(px + 16, t, buf);
+            }
         }
         t -= 6;
         stats_box(x0, top, x1, t);
