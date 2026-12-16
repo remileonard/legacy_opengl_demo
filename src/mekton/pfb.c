@@ -160,9 +160,14 @@ static void read_tex(Reader *r, PfbTex *t)
     rd_skip(r, size);
     if (r->error)
         return;
-    b.p = body + 0xd0;
+    b.p = body + 36;
     b.end = body + size;
     b.error = 0;
+    /* the wrap modes: all, s, t */
+    rd_int(&b);
+    t->wrap_s = rd_int(&b);
+    t->wrap_t = rd_int(&b);
+    b.p = body + 0xd0;
     nimages = rd_int(&b);
     rd_int(&b);
     nlevels = rd_int(&b);

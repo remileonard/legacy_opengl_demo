@@ -26,6 +26,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+
 #include "pf.h"
 #include "pfb.h"
 
@@ -2108,8 +2112,11 @@ static pfNode *load_pfb(const char *file)
     }
     tex = (pfTexture **)calloc(f->ntex + 1, sizeof(pfTexture *));
     for (i = 0; i < f->ntex; i++)
-        if (f->tex[i].name)
-            tex[i] = find_texture(f->tex[i].name);
+        if (f->tex[i].name && (tex[i] = find_texture(f->tex[i].name)) != NULL) {
+            /* clamp, as the top of the mountains of the town */
+            tex[i]->wrap_s = f->tex[i].wrap_s == 2 ? GL_CLAMP_TO_EDGE : 0;
+            tex[i]->wrap_t = f->tex[i].wrap_t == 2 ? GL_CLAMP_TO_EDGE : 0;
+        }
     gst = (pfGeoState *)calloc(f->ngstate + 1, sizeof(pfGeoState));
     for (i = 0; i < f->ngstate; i++) {
         const PfbGState *s = &f->gstate[i];

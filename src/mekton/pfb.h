@@ -48,6 +48,7 @@ typedef struct {
     char *name;
     unsigned int gl_id;
     int width, height, comps;
+    int wrap_s, wrap_t;  /* 1: repeat, 2: clamp */
 } PfbTex;
 
 typedef struct {
