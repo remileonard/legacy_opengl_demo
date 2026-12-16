@@ -365,7 +365,9 @@ static void create_one(t_body *body, flot32 tilt)
             body->ptr->tess = b | (a << 4);
         }
 
-        if (!check_data_file(body->ptr->colr)) {
+        /* the color file is optional (Terra has none); an empty name
+         * would test the data directory, which fails on Windows */
+        if (body->ptr->colr[0] != '\0' && !check_data_file(body->ptr->colr)) {
             printf("**ERROR**: Data file not found: %s :Lit sphere substituted\n", datatrail(body->ptr->colr));
             a = LIGT_SPHERE;
             body->ptr->tess = b | (a << 4);
