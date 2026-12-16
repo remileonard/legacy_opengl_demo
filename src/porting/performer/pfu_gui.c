@@ -5,7 +5,9 @@
  *
  * The widgets are placed in the units of the panel; at drawing time the
  * box of the widgets is fitted in the GUI viewport, so that the panel
- * follows the size of the window.
+ * follows the size of the window. When the height sets the scale, the
+ * panel stops at the right side of the widgets, and the channels that
+ * start at the panel move with it.
  */
 /* freeglut first: windows.h before the GL headers of Performer/pf.h */
 #include <GL/freeglut.h>
@@ -38,6 +40,7 @@ struct pfuPanel {
 static pfPipeWindow *gui_pw;
 static int gui_on;
 static float gl_, gr_ = 0.25f, gb_, gt_ = 1;
+static float fit_r = 0.25f; /* the right side of the panel after the fit */
 static pfuWidget *widgets[PFUGUI_MAXWIDGETS];
 static int nwidgets;
 static pfuPanel *panels[16];
@@ -53,6 +56,7 @@ static int menu_x, menu_y, menu_w, menu_item_h, menu_dragged;
 static int prev_buttons;
 
 static void gui_draw(pfPipeWindow *pw);
+static void compute_fit(void);
 
 void pfuInitGUI(pfPipeWindow *pw)
 {
@@ -66,20 +70,42 @@ void pfuEnableGUI(int on) { gui_on = on; if (!on) { menu = NULL; active = NULL; 
 void pfuGUIViewport(float l, float r, float b, float t)
 {
     gl_ = l; gr_ = r; gb_ = b; gt_ = t;
+    fit_r = r;
 }
 
 void pfuGetGUIViewport(float *l, float *r, float *b, float *t)
 {
-    *l = gl_; *r = gr_; *b = gb_; *t = gt_;
+    if (gui_pw)
+        compute_fit();
+    *l = gl_; *r = fit_r; *b = gb_; *t = gt_;
 }
 
-static void gui_rect(int *x, int *y, int *w, int *h)
+/* the panel in pixels, to the right side r */
+static void gui_rect_to(float r, int *x, int *y, int *w, int *h)
 {
     int ws = gui_pw ? gui_pw->xs : 640, hs = gui_pw ? gui_pw->ys : 480;
     *x = (int)(gl_ * ws + 0.5f);
     *y = (int)(gb_ * hs + 0.5f);
-    *w = (int)(gr_ * ws + 0.5f) - *x;
+    *w = (int)(r * ws + 0.5f) - *x;
     *h = (int)(gt_ * hs + 0.5f) - *y;
+}
+
+static void gui_rect(int *x, int *y, int *w, int *h)
+{
+    gui_rect_to(fit_r, x, y, w, h);
+}
+
+/* the channels that start at the right side of the panel follow it */
+static void move_channels(float from, float to)
+{
+    int i;
+    float l, r, b, t;
+    for (i = 0; i < pfiNumChans(); i++) {
+        pfChannel *c = pfiChan(i);
+        pfGetChanViewport(c, &l, &r, &b, &t);
+        if (fabsf(l - from) < 1e-4f)
+            pfChanViewport(c, to, r, b, t);
+    }
 }
 
 int pfuInGUI(int x, int y)
@@ -300,9 +326,10 @@ static void compute_fit(void)
 {
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f, bw, bh;
     int i;
+    float r;
     if (extra && extra->w == 0)
         place_extra();
-    gui_rect(&vp_x, &vp_y, &vp_w, &vp_h);
+    gui_rect_to(gr_, &vp_x, &vp_y, &vp_w, &vp_h);
     for (i = 0; i < nwidgets; i++) {
         pfuWidget *w = widgets[i];
         if (!w->panel->enabled)
@@ -327,6 +354,17 @@ static void compute_fit(void)
         fit_s = 2;
     fit_minx = minx;
     fit_maxy = maxy;
+
+    /* the panel stops at the widgets when it does not span the window */
+    r = gr_;
+    if (gr_ < 1 && bw * fit_s < vp_w) {
+        vp_w = (int)(bw * fit_s + 0.5f);
+        r = gl_ + (float)vp_w / (gui_pw ? gui_pw->xs : 640);
+    }
+    if (r != fit_r) {
+        move_channels(fit_r, r);
+        fit_r = r;
+    }
 }
 
 static void bevel(float x0, float y0, float x1, float y1, int in)
