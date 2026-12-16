@@ -104,6 +104,7 @@ void redraw_menu(void)
     if (!(Counter.flags & PANEL_FLAG))
         return;
     panel_buffer = GL_BACK;
+    glDisable(GL_DEPTH_TEST); /* draw2_menu leaves it on */
     draw_menu();
     panel_buffer = GL_FRONT_AND_BACK;
 }

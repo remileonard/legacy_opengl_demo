@@ -80,8 +80,8 @@ void actually_do_graphics(t_boss *flaggs)
         break;
     }
     
-    /* Draw popup menu if active (for autopilot, stats, etc.) */
-    draw_menu();
+    /* Draw popup menu if active (for autopilot, stats, etc.); the panel
+     * is drawn by redraw_menu, before the swap, not in the front buffer */
     draw_popup_menu();
 }
 
