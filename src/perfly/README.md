@@ -70,7 +70,12 @@ Supported formats:
   xor'ed with a key of 3 words (`21b3c975 ad314ffb c7230d61`). I found the
   key on `earth.pfb`, a sphere whose coordinates are its normals times its
   radius. The key is applied when it gives plausible coordinates and the
-  raw values do not;
+  raw values do not. The version 18 files of Performer 2.x (e.g.
+  `town_ogl_pfi.pfb`) have a texture record of 228 bytes and a geoset
+  record of 40 words; the reader skips the words that it does not know.
+  Their textures are Performer fast images (`.pfi`): a header, then the
+  texels with one byte for each component. The layer reads them as it
+  reads the SGI `.rgb` images;
 - `.dwb`: Designer's Workbench, e.g. the F-18 models and terrains in
   `data/f18/models`;
 - `.obj`: Wavefront, e.g. the models in `data/smooth`. They are turned
@@ -243,7 +248,7 @@ with spaces is in quotes.
 | Command | Effect |
 | --- | --- |
 | `cmdline options files` | The command line of perfly. The folders of `-F` are from the folder of the config (`.` is that folder). The folder of the config is also on the file path. |
-| `loc "Name" x y z h p r` | A place. The **Reposition** button becomes a menu: **Start**, then the places. A choice moves the eye there. |
+| `loc "Name" x y z h p r` | A place. The **Reposition** button becomes a menu: **Default** (only when the command line gives `-p` or `-e`), then the places. A choice moves the eye there. A menu with one entry stays a button. |
 | `vehicle "Name" model path [x y z [h p r [scale]]]` | A model on a path, as `-A model,path,Name`. The numbers move, turn and scale the model so that it has X forward and Z up. |
 | `tetherview "Name" [x y z [h p r]]` | A view tied to the followed vehicle: the eye at x y z in the frame of its path (Y forward, Z up), turned by h p r from the way it goes. |
 
@@ -251,10 +256,12 @@ The perfly of Performer 2.0 does not know some options of the later perfly.
 These options are left out with a message. When the next word is a number
 (`-U 3`), it is left out too.
 
-The key `V` goes from the chase view to the view on board, then to each
-tether view, then back to the chase view. The name of the view is shown at
-the bottom of the view. The Motion menu shows **Ride** for the tether
-views.
+The tether views give a **View** menu, below the last column of the GUI:
+**Chase**, **On board**, then the tether views. The menu is off when no
+vehicle is followed. The key `V` goes from the chase view to the view on
+board, then to each tether view, then back to the chase view. The name of
+the view is shown at the bottom of the view. The Motion menu shows
+**Ride** for the tether views.
 
 ## The face demo (`perfly.face`)
 

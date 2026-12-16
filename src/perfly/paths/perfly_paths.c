@@ -19,6 +19,7 @@
 int perfly_main(int argc, char *argv[]);
 int pfuiAddVehicle(const char *model, const char *pathfile, const char *name);
 int pfuiReadConfig(const char *file, char **args, int *n, int max);
+void pfuiDefaultPlace(void);
 
 #define MAX_ARGS 1024
 
@@ -60,5 +61,9 @@ int main(int argc, char *argv[])
         args[n++] = argv[i];
     }
     args[n] = NULL;
+    /* a start position on the command line: the Default place */
+    for (i = 1; i < n; i++)
+        if (args[i][0] == '-' && (args[i][1] == 'p' || args[i][1] == 'e'))
+            pfuiDefaultPlace();
     return perfly_main(n, args);
 }

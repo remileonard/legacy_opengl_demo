@@ -4,13 +4,15 @@
  * File layout (all values big-endian 32-bit):
  *
  *   header   0xDB0ACE00, version 1, 1, header size 16
- *            (0xDB0ACE01, version 2 in later files, e.g. earth.pfb)
+ *            (0xDB0ACE01, version 2 in later files, e.g. earth.pfb;
+ *            version 18 in the files of Performer 2.x)
  *   chunks   type, record count, byte size, records...
  *
  * Chunk types used by Mekton:
  *
  *    0 materials      72 bytes each (pfMaterial)
- *    1 textures       name length, name, 224 bytes, optional arrays
+ *    1 textures       name length, name, 224 bytes (228 in version 18),
+ *                     optional arrays
  *    2 texenvs        28 bytes each
  *    3 gstates        word count, (key, value...) pairs, user data
  *    4 lengths        count, flag, user data, int[count]
@@ -18,7 +20,7 @@
  *    6 colors         same with float[4]
  *    7 normals        same with float[3]
  *    8 texcoords      same with float[2]
- *   10 geosets        132 bytes each
+ *   10 geosets        132 bytes each (160 in version 18)
  *   11 user data      byte count, bytes
  *   12 nodes          word count, words, name length, name
  *   14 morphs         word count, words
@@ -142,20 +144,24 @@ static void read_mtl(Reader *r, PfbMtl *m)
     rd_int(r);  /* user data */
 }
 
+static int file_version;
+
+/* 224 bytes in the versions 1 and 2, 228 in the version 18 (Performer 2.x);
+   the counts of the images and of the levels stay in place */
 static void read_tex(Reader *r, PfbTex *t)
 {
     const unsigned char *body;
     Reader b;
-    int nimages, nlevels;
+    int nimages, nlevels, size = file_version > 2 ? 228 : 224;
 
     memset(t, 0, sizeof(*t));
     t->name = rd_name(r);
     body = r->p;
-    rd_skip(r, 224);
+    rd_skip(r, size);
     if (r->error)
         return;
     b.p = body + 0xd0;
-    b.end = body + 224;
+    b.end = body + size;
     b.error = 0;
     nimages = rd_int(&b);
     rd_int(&b);
@@ -241,8 +247,6 @@ static void unscramble_coords(float *f, int n)
     }
 }
 
-static int file_version;
-
 static void read_list(Reader *r, int type, PfbList *l)
 {
     static const int comps[9] = { 0, 0, 0, 0, 1, 3, 4, 3, 2 };
@@ -270,8 +274,11 @@ static void read_list(Reader *r, int type, PfbList *l)
     }
 }
 
-static void read_gset(Reader *r, PfbGSet *g)
+/* words: the size of a record (33 in the versions 1 and 2, 40 in the version 18);
+   the words after the 33 are skipped */
+static void read_gset(Reader *r, PfbGSet *g, int words)
 {
+    const unsigned char *start = r->p;
     int i;
     g->prim = rd_int(r);
     g->nprims = rd_int(r);
@@ -294,6 +301,10 @@ static void read_gset(Reader *r, PfbGSet *g)
     rd_int(r);
     rd_floats(r, g->bbox, 6);
     rd_int(r);  /* user data */
+    if (words > 33) {
+        r->p = start;
+        rd_skip(r, 4L * words);
+    }
 }
 
 static void read_node(Reader *r, PfbNode *nd)
@@ -548,7 +559,7 @@ PfbFile *pfb_load(const char *path)
             base = f->ngset;
             f->gset = (PfbGSet *)grow(f->gset, &f->ngset, count, sizeof(PfbGSet));
             for (i = 0; i < count && !r.error; i++)
-                read_gset(&r, &f->gset[base + i]);
+                read_gset(&r, &f->gset[base + i], count > 0 && bytes / 4 / count > 33 ? bytes / 4 / count : 33);
             break;
         case 12:
             base = f->nnode;

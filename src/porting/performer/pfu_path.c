@@ -77,6 +77,10 @@ static int follow = -1, onboard, tether = -1;
 /* the motion model under the vehicles, and the Motion menu of the GUI */
 static int base_model;
 static pfuWidget *motion;
+/* the View menu of the tether views: chase, on board, then the tether views */
+static pfuWidget *view;
+#define VIEW_CHASE -2
+#define VIEW_ONBOARD -1
 
 #define PFUI_FOLLOW 100     /* + vehicle: the chase view */
 #define PFUI_RIDE 200       /* + vehicle: the view on board */
@@ -465,7 +469,19 @@ int pfuiFollowEye(pfCoord *eye)
     return 1;
 }
 
-/* v and V; 1 when the key was taken */
+/* the View menu shows the view of the followed vehicle; it is off when
+ * no vehicle is followed */
+static void show_view(void)
+{
+    if (!view)
+        return;
+    pfuWidgetValue(view, (float)(tether >= 0 ? tether : onboard ? VIEW_ONBOARD : VIEW_CHASE));
+    if (follow >= 0)
+        pfuEnableWidget(view);
+    else
+        pfuDisableWidget(view);
+}
+
 /* the motion models numbered past the 3 of perfly: the vehicles */
 void pfuiSelectMotion(int model)
 {
@@ -494,6 +510,24 @@ void pfuiSelectMotion(int model)
     }
     follow = f;
     onboard = ob;
+    show_view();
+}
+
+/* a view chosen in the View menu, for the followed vehicle */
+static void view_action(pfuWidget *w)
+{
+    int k = (int)pfuGetWidgetValue(w), ob = k != VIEW_CHASE;
+    if (follow < 0) {
+        show_view();
+        return;
+    }
+    if (ob != onboard) {
+        /* through the menu of perfly, which changes the motion model */
+        pfuWidgetValue(motion, (float)((ob ? PFUI_RIDE : PFUI_FOLLOW) + follow));
+        pfuGetWidgetActionFunc(motion)(motion);
+    }
+    tether = k >= 0 && k < ntethers ? k : -1;
+    show_view();
 }
 
 /* the index of the motion model with the vehicles, -1: none followed */
@@ -531,6 +565,22 @@ int pfuiVehicleMenu(pfuWidget *w, pfuGUIString **strs, int **vals, int n)
     *strs = s;
     *vals = v;
     motion = w;
+    if (ntethers && !view && (view = pfuiNewExtraWidget(w, PFUGUI_MENU_BUTTON)) != NULL) {
+        static pfuGUIString vs[MAX_VEHICLES + 2];
+        static int vv[MAX_VEHICLES + 2];
+        vs[0] = "Chase";
+        vv[0] = VIEW_CHASE;
+        vs[1] = "On board";
+        vv[1] = VIEW_ONBOARD;
+        for (i = 0; i < ntethers; i++) {
+            vs[i + 2] = tethers[i].name;
+            vv[i + 2] = i;
+        }
+        pfuWidgetLabel(view, "View");
+        pfuWidgetSelections(view, vs, vv, NULL, ntethers + 2);
+        pfuWidgetActionFunc(view, view_action);
+        show_view();
+    }
     return n;
 }
 
@@ -547,6 +597,7 @@ int pfuiVehicleKey(int key)
         } else if (f >= 0 && tether + 1 < ntethers) {
             tether++;
             pfNotify(PFNFY_NOTICE, PFNFY_PRINT, "following %s (%s)", vehicles[f].name, tethers[tether].name);
+            show_view();
             return 1;
         } else {
             ob = !ob;

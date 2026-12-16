@@ -32,8 +32,10 @@ typedef struct {
 
 static Place places[MAX_PLACES];
 static int nplaces;
-/* the Reposition button of perfly, made a menu: Start, then the places */
+/* the Reposition button of perfly, made a menu: Default (when the command
+ * line gives the position with -p or -e), then the places */
 static pfuWidget *reposition;
+static int has_default;
 
 /* the words of a line, cut in place: a "quoted string" is one word */
 static int split(char *s, char **w)
@@ -214,31 +216,42 @@ int pfuiReadConfig(const char *file, char **args, int *n, int max)
     return 1;
 }
 
+/* the command line gives the start position (-p or -e): the Reposition
+ * menu gets the entry Default */
+void pfuiDefaultPlace(void)
+{
+    has_default = 1;
+}
+
 /* the Reposition button of perfly becomes a menu of the places: its
- * entries (Start, then the places), their count; 0: it stays a button */
+ * entries (Default, then the places), their count; 0: it stays a button,
+ * as a menu of one entry */
 int pfuiPlaceMenu(pfuWidget *w, pfuGUIString **strs, int **vals)
 {
     static pfuGUIString s[MAX_PLACES + 1];
     static int v[MAX_PLACES + 1];
-    int i;
-    if (!nplaces || reposition)
+    int i, n = 0;
+    if (has_default + nplaces < 2 || reposition)
         return 0;
-    s[0] = "Start";
-    v[0] = 0;
+    if (has_default) {
+        s[n] = "Default";
+        v[n++] = 0;
+    }
     for (i = 0; i < nplaces; i++) {
-        s[i + 1] = places[i].name;
-        v[i + 1] = i + 1;
+        s[n] = places[i].name;
+        v[n++] = i + 1;
     }
     reposition = w;
     *strs = s;
     *vals = v;
-    return nplaces + 1;
+    return n;
 }
 
-/* the place chosen in the Reposition menu; 0: the start */
+/* the place chosen in the Reposition menu (the only place when it stays a
+ * button); 0: the start */
 int pfuiPlaceCoord(pfCoord *coord)
 {
-    int k = reposition ? (int)pfuGetWidgetValue(reposition) : 0;
+    int k = reposition ? (int)pfuGetWidgetValue(reposition) : has_default ? 0 : 1;
     if (k < 1 || k > nplaces)
         return 0;
     *coord = places[k - 1].coord;

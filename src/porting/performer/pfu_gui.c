@@ -167,6 +167,38 @@ void pfuWidgetLabel(pfuWidget *w, const char *label)
 
 const char *pfuGetWidgetLabel(pfuWidget *w) { return w->label; }
 
+/* a widget of the porting layer (the View menu of the vehicles): it goes
+ * below the last column of the panel when the GUI is drawn */
+static pfuWidget *extra;
+
+pfuWidget *pfuiNewExtraWidget(pfuWidget *beside, int type)
+{
+    extra = pfuNewWidget(beside->panel, type, -1);
+    if (extra)
+        extra->w = 0;
+    return extra;
+}
+
+static void place_extra(void)
+{
+    pfuWidget *low = NULL;
+    int i, x = -1;
+    for (i = 0; i < nwidgets; i++)
+        if (widgets[i] != extra && widgets[i]->panel == extra->panel && widgets[i]->x > x)
+            x = widgets[i]->x;
+    for (i = 0; i < nwidgets; i++) {
+        pfuWidget *w = widgets[i];
+        if (w != extra && w->panel == extra->panel && w->x == x && (!low || w->y < low->y))
+            low = w;
+    }
+    if (!low)
+        return;
+    extra->x = low->x;
+    extra->y = low->y - PFUGUI_BUTTON_YINC;
+    extra->w = low->w;
+    extra->h = PFUGUI_BUTTON_YSIZE;
+}
+
 static int find_sel(pfuWidget *w, float val)
 {
     int i;
@@ -268,6 +300,8 @@ static void compute_fit(void)
 {
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f, bw, bh;
     int i;
+    if (extra && extra->w == 0)
+        place_extra();
     gui_rect(&vp_x, &vp_y, &vp_w, &vp_h);
     for (i = 0; i < nwidgets; i++) {
         pfuWidget *w = widgets[i];

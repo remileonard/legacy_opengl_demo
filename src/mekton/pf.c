@@ -1278,6 +1278,63 @@ static unsigned int *read_rgb(const char *path, int *w, int *h, int *comps)
     return (unsigned int *)img;
 }
 
+/* Performer fast images (.pfi), the textures of the .pfb of Performer 2.x:
+   a header of words (big-endian): the magic 0xdb0fdb00, a version, the size
+   of the header, the size of the data, then the width, the height, the depth
+   and the components; the texels interleaved, one byte for each component,
+   the rows from the bottom; the levels of a mipmap (if any) follow */
+static unsigned int *read_pfi(const char *path, int *w, int *h, int *comps)
+{
+    FILE *fp = fopen(path, "rb");
+    unsigned char head[32], *data, *img;
+    unsigned long header, bytes, xs, ys, depth, zs, i;
+
+    if (!fp)
+        return NULL;
+    if (fread(head, 1, 32, fp) != 32 || be32(head) != 0xdb0fdb00UL) {
+        fclose(fp);
+        return NULL;
+    }
+    header = be32(head + 8);
+    bytes = be32(head + 12);
+    xs = be32(head + 16);
+    ys = be32(head + 20);
+    depth = be32(head + 24);
+    zs = be32(head + 28);
+    if (xs == 0 || ys == 0 || xs > 16384 || ys > 16384 || depth != 1 ||
+        zs < 1 || zs > 4 || header < 32 || bytes < xs * ys * zs) {
+        fclose(fp);
+        return NULL;
+    }
+    data = (unsigned char *)malloc(xs * ys * zs);
+    if (fseek(fp, (long)header, SEEK_SET) != 0 ||
+        fread(data, 1, xs * ys * zs, fp) != xs * ys * zs) {
+        fclose(fp);
+        free(data);
+        return NULL;
+    }
+    fclose(fp);
+    img = (unsigned char *)malloc(xs * ys * 4);
+    for (i = 0; i < xs * ys; i++) {
+        const unsigned char *s = data + i * zs;
+        unsigned char *p = img + i * 4;
+        if (zs < 3) {
+            p[0] = p[1] = p[2] = s[0];
+            p[3] = zs == 2 ? s[1] : 255;
+        } else {
+            p[0] = s[0];
+            p[1] = s[1];
+            p[2] = s[2];
+            p[3] = zs == 4 ? s[3] : 255;
+        }
+    }
+    free(data);
+    *w = (int)xs;
+    *h = (int)ys;
+    *comps = (int)zs;
+    return (unsigned int *)img;
+}
+
 pfTexture *pfNewTex(void *arena)
 {
     (void)arena;
@@ -1292,6 +1349,8 @@ int pfLoadTexFile(pfTexture *t, const char *file)
         return 0;
     }
     t->image = read_rgb(path, &t->xsize, &t->ysize, &t->comps);
+    if (!t->image)
+        t->image = read_pfi(path, &t->xsize, &t->ysize, &t->comps);
     if (!t->image)
         return 0;
     free(t->name);

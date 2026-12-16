@@ -178,6 +178,8 @@ int pfuiAddTetherView(const char *name, const pfVec3 xyz, const pfVec3 hpr);
 int pfuiReadConfig(const char *file, char **args, int *n, int max);
 int pfuiPlaceMenu(pfuWidget *w, pfuGUIString **strs, int **vals);
 int pfuiPlaceCoord(pfCoord *coord);
+void pfuiDefaultPlace(void);
+pfuWidget *pfuiNewExtraWidget(pfuWidget *beside, int type);
 /* the worlds of perfly.face (pfu_face.c) */
 void pfuiFaceAttach(pfScene *scene, pfChannel *chan);
 int pfuiFaceActive(void);
