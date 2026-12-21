@@ -217,28 +217,16 @@ typedef struct {
     int type[7];
     const char *dirs;  /* in datadir, separated by ':' */
     const char *file;
-    int has_eye;
-    float eye[3];      /* the eye of the pilot: forward, right, down */
     pfNode *node;
     int tried;
 } ModelMap;
 
-/* The eye of the pilot of smart_hog: 0.8 m behind the instrument panel
- * (Y 5.82), under the top of the canopy (Z 1.56) and above the glare
- * shield (Z 1.38). The offset of the recording (3.47, 0, -1.47) puts the
- * eye behind the canopy, out of it. */
 static ModelMap model_map[] = {
-    { { 2, -1, -1, -1, -1, -1, -1 }, "viewpoint/Patriot", "patriot.flt", 0, { 0, 0, 0 }, NULL, 0 },
-    { { 1, 1, 222, 1, 1, -1, -1 }, "viewpoint/t72_l3", "t72lv3.flt", 0, { 0, 0, 0 }, NULL, 0 },
-    { { 1, 1, 222, 4, 19, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6.flt", 0, { 0, 0, 0 }, NULL, 0 },
-    { { 1, 1, 222, 8, 10, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6_radar.flt", 0, { 0, 0, 0 }, NULL, 0 },
-    { { 1, 2, 225, -1, -1, -1, -1 },
-      "Monterey/Moving_models:Monterey/Textures:Monterey/Textures/detail",
-      "smart_hog.flt",
-      1,
-      { 5.1f, 0.0f, -1.18f },
-      NULL,
-      0 },
+    { { 2, -1, -1, -1, -1, -1, -1 }, "viewpoint/Patriot", "patriot.flt", NULL, 0 },
+    { { 1, 1, 222, 1, 1, -1, -1 }, "viewpoint/t72_l3", "t72lv3.flt", NULL, 0 },
+    { { 1, 1, 222, 4, 19, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6.flt", NULL, 0 },
+    { { 1, 1, 222, 8, 10, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6_radar.flt", NULL, 0 },
+    { { 1, 2, 225, -1, -1, -1, -1 }, "Monterey/Moving_models:Monterey/Textures:Monterey/Textures/detail", "smart_hog.flt", NULL, 0 },
 };
 #define NMODELS (int)(sizeof(model_map) / sizeof(model_map[0]))
 
@@ -263,20 +251,6 @@ static void set_path(const char *dirs)
         p = e ? e + 1 : p + n;
     }
     pfFilePath(path);
-}
-
-/* the map of an entity type; NULL if none */
-static ModelMap *map_of(const int *type)
-{
-    int i, k;
-    for (i = 0; i < NMODELS; i++) {
-        for (k = 0; k < 7; k++)
-            if (model_map[i].type[k] >= 0 && model_map[i].type[k] != type[k])
-                break;
-        if (k == 7)
-            return &model_map[i];
-    }
-    return NULL;
 }
 
 /* the model of an entity type, loaded the first time; NULL if none */
@@ -910,15 +884,9 @@ static void update_camera(void)
          * pitch from its axes (1, 3: a view on board, 9: the chase) */
         float h = camera.v[3], p = camera.v[4];
         pfVec3 f, r;
-        ModelMap *mm;
         if (!a)
             break;
-        /* the cockpit: the eye of the pilot of the model, if known */
-        mm = map_of(a->type);
-        if (camera.code == 3 && mm && mm->has_eye)
-            offset_of(a, mm->eye, eye);
-        else
-            offset_of(a, camera.v, eye);
+        offset_of(a, camera.v, eye);
         for (k = 0; k < 3; k++) {
             f[k] = a->fwd[k] * cosf(h) + a->right[k] * sinf(h);
             r[k] = a->right[k] * cosf(h) - a->fwd[k] * sinf(h);
@@ -939,7 +907,7 @@ static void update_camera(void)
     m[0][3] = m[1][3] = m[2][3] = 0;
     m[3][3] = 1;
     pfChanViewMat(channel, m);
-    /* in the cockpit, the canopy is at 0.4 m of the eye */
+    /* in the cockpit, the canopy is near the eye */
     pfChanNearFar(channel, camera.code == 3 ? 0.1f : 0.5f, 25000.0f);
 }
 
