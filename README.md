@@ -146,6 +146,17 @@ The database fly-through of IRIS Performer 2.0. Its original sources and the cod
 
 See [src/perfly/README.md](src/perfly/README.md) for the options, the controls and what differs from Performer.
 
+### lgrplay
+
+`lgrplay` plays back a recorded DIS exercise (a `.lgr` file of the MaK data logger) over the Monterey database, on the Performer layer:
+
+- The entities on their models, with the model map of the MaK demo, and their dead reckoning
+- The geocentric positions go to the terrain through UTM, from the origin in the OpenFlight header of the terrain
+- The fires, the detonations, the flames and the smoke, with the textures of `EffectsTextures`
+- The camera of the recording (the camera commands of the Stealth)
+
+See [src/lgrplay/README.md](src/lgrplay/README.md) for the file format, the options and the keys. The data files are not included.
+
 
 ## Prerequisites
 
@@ -302,6 +313,7 @@ legacy_opengl_demo/
     ├── cimpact/           # Certain Impact game and model viewer
     ├── f18/               # F-18 demo and viewer
     ├── perfly/            # Performer 2.0 perfly and its common code, unchanged
+    ├── lgrplay/           # Playback of a recorded DIS exercise (.lgr) on the Performer layer
     ├── porting/performer/ # IRIS Performer layer: scene graph, .pfb, .dwb and .flt loaders, libpfutil, libpfui, libpfdu
     ├── porting/vega/      # Paradigm Vega layer and its .fst loader (Certain Impact)
     ├── porting/easyscene/ # Coryphaeus EasyScene layer and the .drt files (F-18)

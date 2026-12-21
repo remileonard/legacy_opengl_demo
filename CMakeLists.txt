@@ -49,6 +49,7 @@ add_subdirectory(src/mekton)
 add_subdirectory(src/cimpact)
 add_subdirectory(src/f18)
 add_subdirectory(src/perfly)
+add_subdirectory(src/lgrplay)
 
 set (BUTTON_FLY
     buttonfly
@@ -66,6 +67,7 @@ set(LEGACY_INTERACTIVE
     fsn
     gl_puzzle
     insect
+    lgrplay
     maze
     mekton
     mekton_view
