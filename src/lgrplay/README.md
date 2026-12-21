@@ -105,6 +105,14 @@ The offsets are in the axes of the body of DIS: forward, right, down.
 The meaning of the codes comes from their values in `montyDemo.lgr`. MaK
 does not document this PDU.
 
+In the cockpit view (code 3), lgrplay does not use the offset of the
+recording. The offset (3.47, 0, -1.47) puts the eye behind the canopy of
+`smart_hog.flt`, out of it. lgrplay uses the eye of the pilot of the model:
+forward 5.1 m, right 0 m, down -1.18 m. This eye is 0.7 m behind the
+instrument panel, above the panel and below the frame of the windscreen.
+In this view, the near clipping plane is at 0.1 m (0.5 m in the other
+views), because the canopy is near the eye.
+
 ## The coordinates
 
 The geocentric positions go to the terrain:
@@ -117,6 +125,14 @@ The geocentric positions go to the terrain:
 The header of the OpenFlight terrain gives the projection (it must be 4,
 UTM) and the latitude and the longitude of the origin. The directions turn
 by the convergence of the UTM grid. The height is the height of the terrain.
+
+The positions stay in double. The terrain is approximately 140 km from its
+origin. At this distance, the steps of a float are 1.6 cm. With floats, the
+eye moves by these steps relative to the aircraft, and the cockpit shakes.
+Thus lgrplay draws the scene about the eye: the eye is at the origin, and
+the terrain, the entities and the effects move by the opposite of the
+position of the eye. lgrplay calculates these differences in double. The
+results are small, and a float keeps them precisely.
 
 ## The models
 

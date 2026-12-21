@@ -180,15 +180,18 @@ static int terrain_origin(const char *path)
     return 1;
 }
 
-/* a geocentric point in the terrain (x east, y north, z the height) */
-static void to_terrain(const double *p, pfVec3 out)
+/* a geocentric point in the terrain (x east, y north, z the height). The
+ * points stay in double: at 140 km from the origin, a float has steps of
+ * 1.6 cm, and the cockpit shakes about the eye. The scene is drawn about
+ * the eye (see place_scene). */
+static void to_terrain(const double *p, double *out)
 {
     double lat, lon, h, x, y;
     ecef_to_lla(p, &lat, &lon, &h);
     utm(lat, lon, &x, &y);
-    out[0] = (float)(x - origin_x);
-    out[1] = (float)(y - origin_y);
-    out[2] = (float)h;
+    out[0] = x - origin_x;
+    out[1] = y - origin_y;
+    out[2] = h;
 }
 
 /* a geocentric direction at a point in the axes of the terrain: east,
@@ -214,16 +217,28 @@ typedef struct {
     int type[7];
     const char *dirs;  /* in datadir, separated by ':' */
     const char *file;
+    int has_eye;
+    float eye[3];      /* the eye of the pilot: forward, right, down */
     pfNode *node;
     int tried;
 } ModelMap;
 
+/* The eye of the pilot of smart_hog: 0.8 m behind the instrument panel
+ * (Y 5.82), under the top of the canopy (Z 1.56) and above the glare
+ * shield (Z 1.38). The offset of the recording (3.47, 0, -1.47) puts the
+ * eye behind the canopy, out of it. */
 static ModelMap model_map[] = {
-    { { 2, -1, -1, -1, -1, -1, -1 }, "viewpoint/Patriot", "patriot.flt", NULL, 0 },
-    { { 1, 1, 222, 1, 1, -1, -1 }, "viewpoint/t72_l3", "t72lv3.flt", NULL, 0 },
-    { { 1, 1, 222, 4, 19, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6.flt", NULL, 0 },
-    { { 1, 1, 222, 8, 10, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6_radar.flt", NULL, 0 },
-    { { 1, 2, 225, -1, -1, -1, -1 }, "Monterey/Moving_models:Monterey/Textures:Monterey/Textures/detail", "smart_hog.flt", NULL, 0 },
+    { { 2, -1, -1, -1, -1, -1, -1 }, "viewpoint/Patriot", "patriot.flt", 0, { 0, 0, 0 }, NULL, 0 },
+    { { 1, 1, 222, 1, 1, -1, -1 }, "viewpoint/t72_l3", "t72lv3.flt", 0, { 0, 0, 0 }, NULL, 0 },
+    { { 1, 1, 222, 4, 19, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6.flt", 0, { 0, 0, 0 }, NULL, 0 },
+    { { 1, 1, 222, 8, 10, -1, -1 }, "Monterey/Moving_models:Monterey/Textures", "sa6_radar.flt", 0, { 0, 0, 0 }, NULL, 0 },
+    { { 1, 2, 225, -1, -1, -1, -1 },
+      "Monterey/Moving_models:Monterey/Textures:Monterey/Textures/detail",
+      "smart_hog.flt",
+      1,
+      { 5.1f, 0.0f, -1.18f },
+      NULL,
+      0 },
 };
 #define NMODELS (int)(sizeof(model_map) / sizeof(model_map[0]))
 
@@ -248,6 +263,20 @@ static void set_path(const char *dirs)
         p = e ? e + 1 : p + n;
     }
     pfFilePath(path);
+}
+
+/* the map of an entity type; NULL if none */
+static ModelMap *map_of(const int *type)
+{
+    int i, k;
+    for (i = 0; i < NMODELS; i++) {
+        for (k = 0; k < 7; k++)
+            if (model_map[i].type[k] >= 0 && model_map[i].type[k] != type[k])
+                break;
+        if (k == 7)
+            return &model_map[i];
+    }
+    return NULL;
 }
 
 /* the model of an entity type, loaded the first time; NULL if none */
@@ -294,7 +323,7 @@ typedef struct {
     pfDCS *dcs;
     int shown;
     double next_smoke;          /* the next puff of its smoke */
-    pfVec3 trail;               /* the last puff of the trail of a munition */
+    double trail[3];            /* the last puff of the trail of a munition */
     int has_trail;
     /* the smoothing: from the place shown when an update comes to the dead
      * reckoning of the update, in one period. The position: two halves of
@@ -306,12 +335,15 @@ typedef struct {
     double sm_pm[3], sm_vm[3], sm_a2[3];
     double sm_axis[3], sm_angle;
     /* this frame, in the terrain */
-    pfVec3 at, fwd, right, up;
+    double at[3];
+    pfVec3 fwd, right, up;
 } Entity;
 
 static Entity entities[MAX_ENTITIES];
 static int nentities;
 static pfGroup *entity_group;
+static pfDCS *land_dcs;
+static double eye[3];  /* in the terrain */
 static double smooth_period = 1.0;  /* s; 0: no smoothing */
 static int smoothing = 1;
 
@@ -452,28 +484,41 @@ static void start_smoothing(Entity *e, double t, const double *p0, const double 
     e->smooth = 1;
 }
 
-/* the matrix of the entity at the time t */
+/* the place of the entity in the terrain at the time t */
 static void reckon(Entity *e, double t)
 {
     double p[3], v[3], x[3], y[3], z[3];
-    float mat[4][4];
-    int k;
     shown_place(e, t, p, v, x, y, z);
     to_terrain(p, e->at);
     dir_to_terrain(p, x, e->fwd);
     dir_to_terrain(p, y, e->right);
     dir_to_terrain(p, z, e->up);
     pfScaleVec3(e->up, -1.0f, e->up);
-    /* the models: X right, Y forward, Z up */
-    for (k = 0; k < 3; k++) {
-        mat[0][k] = e->right[k];
-        mat[1][k] = e->fwd[k];
-        mat[2][k] = e->up[k];
-        mat[3][k] = e->at[k];
+}
+
+/* the scene about the eye: the eye is at the origin, the terrain and the
+ * entities are moved by -eye. The differences are in double, then small
+ * enough for a float. */
+static void place_scene(void)
+{
+    float mat[4][4];
+    int i, k;
+    pfDCSTrans(land_dcs, (float)-eye[0], (float)-eye[1], (float)-eye[2]);
+    for (i = 0; i < nentities; i++) {
+        Entity *e = &entities[i];
+        if (!e->shown)
+            continue;
+        /* the models: X right, Y forward, Z up */
+        for (k = 0; k < 3; k++) {
+            mat[0][k] = e->right[k];
+            mat[1][k] = e->fwd[k];
+            mat[2][k] = e->up[k];
+            mat[3][k] = (float)(e->at[k] - eye[k]);
+        }
+        mat[0][3] = mat[1][3] = mat[2][3] = 0;
+        mat[3][3] = 1;
+        pfDCSMat(e->dcs, mat);
     }
-    mat[0][3] = mat[1][3] = mat[2][3] = 0;
-    mat[3][3] = 1;
-    pfDCSMat(e->dcs, mat);
 }
 
 /* an Entity State PDU */
@@ -569,7 +614,7 @@ enum { FX_FLASH, FX_FLAMES, FX_SMOKE };
 
 typedef struct {
     int kind;
-    pfVec3 at;
+    double at[3];
     double t0, life;
     float size, grow, rise;
     float dist;                 /* to the eye, this frame */
@@ -579,14 +624,16 @@ static Effect effects[MAX_EFFECTS];
 static int neffects;
 static pfTexture *flash_tex, *steam_tex, *flame_tex[NFLAMES];
 
-static void add_effect(int kind, const pfVec3 at, double t, double life, float size, float grow, float rise)
+static void add_effect(int kind, const double *at, double t, double life, float size, float grow, float rise)
 {
     Effect *f;
     if (neffects == MAX_EFFECTS)
         return;
     f = &effects[neffects++];
     f->kind = kind;
-    pfCopyVec3(f->at, at);
+    f->at[0] = at[0];
+    f->at[1] = at[1];
+    f->at[2] = at[2];
     f->t0 = t;
     f->life = life;
     f->size = size;
@@ -629,8 +676,7 @@ static int is_missile(const unsigned char *type) { return type[4] == 1; }
 /* a Fire PDU: the flash at the muzzle */
 static void fire(const unsigned char *q, int len, double t)
 {
-    double p[3];
-    pfVec3 at;
+    double p[3], at[3];
     int k, missile;
     if (len < 96)
         return;
@@ -647,8 +693,7 @@ static void fire(const unsigned char *q, int len, double t)
  * entity is over */
 static void detonation(const unsigned char *q, int len, double t)
 {
-    double p[3];
-    pfVec3 at;
+    double p[3], at[3];
     int k, missile;
     Entity *m;
     if (len < 104)
@@ -660,9 +705,10 @@ static void detonation(const unsigned char *q, int len, double t)
     add_effect(FX_FLASH, at, t, missile ? 0.35 : 0.2, missile ? 30.0f : 10.0f, 0, 0);
     add_effect(FX_FLAMES, at, t, missile ? 1.6 : 1.0, missile ? 22.0f : 7.0f, missile ? 6.0f : 2.0f, missile ? 3.0f : 1.5f);
     for (k = 0; k < (missile ? 4 : 2); k++) {
-        pfVec3 s;
-        pfCopyVec3(s, at);
-        s[0] += (float)(k - 1) * (missile ? 4.0f : 1.5f);
+        double s[3];
+        s[0] = at[0] + (k - 1) * (missile ? 4.0 : 1.5);
+        s[1] = at[1];
+        s[2] = at[2];
         add_effect(FX_SMOKE, s, t + 0.3 * k, missile ? 9.0 : 5.0, missile ? 14.0f : 5.0f, missile ? 3.0f : 1.5f,
                    missile ? 4.0f : 2.0f);
     }
@@ -681,31 +727,33 @@ static void entity_effects(double t)
             continue;
         if (e->type[0] == 2) {
             /* the trail of a munition: a puff each 4 m of its path */
-            pfVec3 d, at;
-            float len, k;
+            double d[3], at[3], len, k;
             int j;
             if (!e->has_trail) {
-                pfCopyVec3(e->trail, e->at);
+                for (j = 0; j < 3; j++)
+                    e->trail[j] = e->at[j];
                 e->has_trail = 1;
             }
-            pfSubVec3(d, e->at, e->trail);
-            len = pfLengthVec3(d);
-            for (k = 4.0f; k <= len; k += 4.0f) {
+            for (j = 0; j < 3; j++)
+                d[j] = e->at[j] - e->trail[j];
+            len = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            for (k = 4.0; k <= len; k += 4.0) {
                 for (j = 0; j < 3; j++)
                     at[j] = e->trail[j] + d[j] * k / len;
                 add_effect(FX_SMOKE, at, t, 3.0, 2.0f, 2.5f, 0.5f);
             }
-            if (len >= 4.0f)
+            if (len >= 4.0)
                 for (j = 0; j < 3; j++)
-                    e->trail[j] += d[j] * (k - 4.0f) / len;
+                    e->trail[j] += d[j] * (k - 4.0) / len;
             continue;
         }
         /* a plume of smoke (bits 5-6), and the flames of a flaming entity */
         if (((e->appearance >> 5) & 3) || (e->appearance & 0x8000UL)) {
             if (t >= e->next_smoke) {
-                pfVec3 s;
-                pfCopyVec3(s, e->at);
-                s[2] += 2.0f;
+                double s[3];
+                s[0] = e->at[0];
+                s[1] = e->at[1];
+                s[2] = e->at[2] + 2.0;
                 add_effect(FX_SMOKE, s, t, 8.0, 5.0f, 2.0f, 4.0f);
                 if (e->appearance & 0x8000UL)
                     add_effect(FX_FLAMES, s, t, 1.6, 6.0f, 0.5f, 0.5f);
@@ -727,7 +775,7 @@ typedef struct {
 
 static Camera camera;
 static pfChannel *channel;
-static pfVec3 eye, eye_fwd, eye_right, eye_up;
+static pfVec3 eye_fwd, eye_right, eye_up;
 
 /* a command of the camera: a PDU 202 of MaK */
 static void camera_command(const unsigned char *q, int len)
@@ -784,10 +832,10 @@ static Entity *camera_entity(int i)
 }
 
 /* the axes of the eye looking at a point */
-static void look_at(const pfVec3 at)
+static void look_at(const double *at)
 {
     pfVec3 z;
-    pfSubVec3(eye_fwd, at, eye);
+    pfSetVec3(eye_fwd, (float)(at[0] - eye[0]), (float)(at[1] - eye[1]), (float)(at[2] - eye[2]));
     if (pfLengthVec3(eye_fwd) < 1e-3f)
         return;
     pfNormalizeVec3(eye_fwd);
@@ -800,7 +848,7 @@ static void look_at(const pfVec3 at)
 }
 
 /* a point at an offset (forward, right, down) of an entity */
-static void offset_of(const Entity *e, const float *v, pfVec3 out)
+static void offset_of(const Entity *e, const float *v, double *out)
 {
     int k;
     for (k = 0; k < 3; k++)
@@ -834,8 +882,7 @@ static void update_camera(void)
          * looking at the target */
         if (a && b) {
             pfVec3 f;
-            pfSubVec3(f, b->at, a->at);
-            f[2] = 0;
+            pfSetVec3(f, (float)(b->at[0] - a->at[0]), (float)(b->at[1] - a->at[1]), 0);
             if (pfLengthVec3(f) > 1e-3f) {
                 /* forward: to the target; right: (f.y, -f.x); down: -Z */
                 pfNormalizeVec3(f);
@@ -863,9 +910,15 @@ static void update_camera(void)
          * pitch from its axes (1, 3: a view on board, 9: the chase) */
         float h = camera.v[3], p = camera.v[4];
         pfVec3 f, r;
+        ModelMap *mm;
         if (!a)
             break;
-        offset_of(a, camera.v, eye);
+        /* the cockpit: the eye of the pilot of the model, if known */
+        mm = map_of(a->type);
+        if (camera.code == 3 && mm && mm->has_eye)
+            offset_of(a, mm->eye, eye);
+        else
+            offset_of(a, camera.v, eye);
         for (k = 0; k < 3; k++) {
             f[k] = a->fwd[k] * cosf(h) + a->right[k] * sinf(h);
             r[k] = a->right[k] * cosf(h) - a->fwd[k] * sinf(h);
@@ -881,11 +934,13 @@ static void update_camera(void)
         m[0][k] = eye_right[k];
         m[1][k] = eye_fwd[k];
         m[2][k] = eye_up[k];
-        m[3][k] = eye[k];
+        m[3][k] = 0;
     }
     m[0][3] = m[1][3] = m[2][3] = 0;
     m[3][3] = 1;
     pfChanViewMat(channel, m);
+    /* in the cockpit, the canopy is at 0.4 m of the eye */
+    pfChanNearFar(channel, camera.code == 3 ? 0.1f : 0.5f, 25000.0f);
 }
 
 /* --- the playback -------------------------------------------------------- */
@@ -937,9 +992,10 @@ static void draw_effects(void)
 {
     int i, k;
     for (i = 0; i < neffects; i++) {
-        pfVec3 d;
-        pfSubVec3(d, effects[i].at, eye);
-        effects[i].dist = pfLengthVec3(d);
+        double d[3];
+        for (k = 0; k < 3; k++)
+            d[k] = effects[i].at[k] - eye[k];
+        effects[i].dist = (float)sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     }
     qsort(effects, neffects, sizeof(Effect), far_first);
     glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -956,7 +1012,9 @@ static void draw_effects(void)
         if (age < 0)
             continue;
         s = 0.5f * (f->size + f->grow * age);
-        pfCopyVec3(c, f->at);
+        /* about the eye */
+        for (k = 0; k < 3; k++)
+            c[k] = (float)(f->at[k] - eye[k]);
         c[2] += f->rise * age;
         switch (f->kind) {
         case FX_FLASH:
@@ -1164,7 +1222,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "lgrplay: %s: not loaded\n", terrain_path);
         return 1;
     }
-    pfAddChild(scene, land);
+    land_dcs = pfNewDCS();
+    pfAddChild(land_dcs, land);
+    pfAddChild(scene, land_dcs);
     entity_group = pfNewGroup();
     pfAddChild(scene, entity_group);
     if (!load_textures()) {
@@ -1190,6 +1250,7 @@ int main(int argc, char **argv)
         entity_effects(play_time);
         age_effects(play_time);
         update_camera();
+        place_scene();
         pfSync();
         pfFrame();
     }
