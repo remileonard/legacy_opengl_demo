@@ -76,8 +76,13 @@ typedef struct {
     int npalette, oldpalette;
     FltMaterial materials[256];
     int nmaterials;
+    /* the textures by slot, in the order of their records; texindex: the
+     * index of the palette of each slot (any number: smart_hog of Monterey
+     * uses 0, then 2048 to 2079) */
     pfTexture *textures[1024];
     int alphatex[1024];
+    int texindex[1024];
+    int ntex;
     /* the vertex palette: its records by offset */
     int *vindex;
     long vpal_len;
@@ -581,7 +586,7 @@ static void load_texture(FltFile *f, const unsigned char *r, int len)
     memcpy(name, r + 4, namelen < 255 ? namelen : 255);
     name[namelen < 255 ? namelen : 255] = '\0';
     idx = (int)sbe32(r + 4 + namelen);
-    if (idx < 0 || idx >= 1024)
+    if (idx < 0 || f->ntex >= 1024)
         return;
     /* the name as given (absolute, or next to the file), then its base
      * name on the file path: the absolute paths of the machines where the
@@ -600,10 +605,22 @@ static void load_texture(FltFile *f, const unsigned char *r, int len)
     t = cached_texture(found);
     if (!t)
         return;
-    f->textures[idx] = t;
+    f->textures[f->ntex] = t;
     ext = strrchr(name, '.');
-    f->alphatex[idx] = t->comps == 2 || t->comps == 4 ||
-                       (ext && (strcmp(ext, ".rgba") == 0 || strcmp(ext, ".inta") == 0));
+    f->alphatex[f->ntex] = t->comps == 2 || t->comps == 4 ||
+                           (ext && (strcmp(ext, ".rgba") == 0 || strcmp(ext, ".inta") == 0));
+    f->texindex[f->ntex] = idx;
+    f->ntex++;
+}
+
+/* the slot of the texture of an index of the palette, -1 if none */
+static int tex_slot(const FltFile *f, int index)
+{
+    int i;
+    for (i = 0; i < f->ntex; i++)
+        if (f->texindex[i] == index)
+            return i;
+    return -1;
 }
 
 /* --- reading ------------------------------------------------------------------- */
@@ -830,7 +847,7 @@ static pfNode *load_flt(const char *file)
             face.subface = subface;
             face.drawtype = len > 18 ? r[18] : 0;
             face.template_ = len > 25 ? r[25] : 0;
-            face.texture = len >= 30 ? sbe16(r + 28) : -1;
+            face.texture = len >= 30 ? tex_slot(f, sbe16(r + 28)) : -1;
             face.material = len >= 32 ? sbe16(r + 30) : -1;
             face.lightmode = len > 48 && f->version >= 13 ? r[48] : 0;
             {
