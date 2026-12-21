@@ -11,7 +11,7 @@ The data files are not included.
 ## Usage
 
 ```
-lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-l] file.lgr
+lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-p period] [-l] file.lgr
 ```
 
 | Option | Effect |
@@ -19,6 +19,7 @@ lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-l] file.lgr
 | `-d datadir` | The folder that contains `Monterey`, `viewpoint` and `EffectsTextures`. The default is `data`. |
 | `-t terrain` | The terrain, in `datadir/Monterey/Monterey`. The default is `N36_45_0W121_30_0.flt`. `N36_45_0W121_30_0.impact.flt` is smaller. |
 | `-s speed` | The speed of the playback. The default is 1. |
+| `-p period` | The period of the smoothing of the entities, in seconds. The default is 1, as in the MaK demo. 0 stops the smoothing. |
 | `-l` | Plays the file again at its end. |
 
 | Key | Action |
@@ -27,6 +28,7 @@ lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-l] file.lgr
 | `+`, `-` | Doubles or halves the speed |
 | `R` | Plays the file from the start |
 | `L` | Turns the loop on or off |
+| `S` | Turns the smoothing on or off |
 | Esc | Quits |
 
 The line at the top of the window shows the time, the speed and the camera.
@@ -54,6 +56,25 @@ The file is a sequence of records. All the values are big-endian.
 - **Detonation (3)**: a flash, a fire ball and smoke. The munition entity
   of the detonation goes.
 - **202**: a PDU of MaK. It is a command of the camera (see below).
+
+### The smoothing
+
+The updates of an entity do not come at regular times. In `montyDemo.lgr`,
+the simulator of the A-10 calculated its states at 60 Hz, but the logger
+received them in pairs: two updates 1 ms apart, then 33 ms without an
+update. Without smoothing, the entity jumps by 2 m at each pair, and the
+cockpit view shakes.
+
+As the MaK demo, `lgrplay` smooths all the entities, with a period of 1 s:
+
+- At an update, the entity keeps the position, the velocity and the axes
+  that it shows. It goes to the dead reckoning of the update in one period.
+- The position: two halves of the period, each at a constant acceleration.
+  At the end, the position and the velocity are those of the dead
+  reckoning. The position and the velocity do not jump.
+- The axes: the turn between the axes shown and the new axes decreases at
+  a constant rate to zero in the period.
+- After the period, the entity follows its dead reckoning.
 
 ### The appearance
 

@@ -3,7 +3,7 @@
  * logger (.lgr), as the Stealth of the MaK demo shows it over the
  * Monterey database, on the Performer layer (src/porting/performer).
  *
- *   lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-l] file.lgr
+ *   lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-p period] [-l] file.lgr
  *
  *   -d datadir   the folder of Monterey, viewpoint and EffectsTextures
  *                (default: data)
@@ -11,9 +11,12 @@
  *                N36_45_0W121_30_0.flt; N36_45_0W121_30_0.impact.flt is
  *                smaller)
  *   -s speed     the speed of the playback (default 1)
+ *   -p period    the period of the smoothing of the entities, in seconds
+ *                (default 1, as the MaK demo; 0: no smoothing)
  *   -l           play the file again at its end
  *
- * Keys: Space pause, + and - speed, R restart, L loop, Esc quit.
+ * Keys: Space pause, + and - speed, R restart, L loop, S smoothing, Esc
+ * quit.
  *
  * The file: records of a header (the length of the previous record, the
  * length of the PDU, 0, the time in seconds as a double), then the PDU,
@@ -293,6 +296,15 @@ typedef struct {
     double next_smoke;          /* the next puff of its smoke */
     pfVec3 trail;               /* the last puff of the trail of a munition */
     int has_trail;
+    /* the smoothing: from the place shown when an update comes to the dead
+     * reckoning of the update, in one period. The position: two halves of
+     * the period at a constant acceleration; the axes: the turn between
+     * the axes shown and the new axes, undone at a constant rate. */
+    int smooth;
+    double sm_t0;
+    double sm_p0[3], sm_v0[3], sm_a1[3];
+    double sm_pm[3], sm_vm[3], sm_a2[3];
+    double sm_axis[3], sm_angle;
     /* this frame, in the terrain */
     pfVec3 at, fwd, right, up;
 } Entity;
@@ -300,6 +312,8 @@ typedef struct {
 static Entity entities[MAX_ENTITIES];
 static int nentities;
 static pfGroup *entity_group;
+static double smooth_period = 1.0;  /* s; 0: no smoothing */
+static int smoothing = 1;
 
 static Entity *find_entity(int site, int app, int id)
 {
@@ -339,22 +353,25 @@ static void rotate(double *v, const double *k, double a)
     v[2] = x[2];
 }
 
-/* the place of the entity at the time t, from its dead reckoning: the
- * position with the velocity and the acceleration, the axes with the
- * angular velocity (algorithms 3, 4: rotating; 2, 5: fixed) */
-static void reckon(Entity *e, double t)
+/* the acceleration of the dead reckoning (algorithms 4, 5) */
+static double dr_acc(const Entity *e, int k) { return e->dr == 4 || e->dr == 5 ? e->acc[k] : 0.0; }
+
+/* the place of the entity at the time t, from the dead reckoning of its
+ * last update: the position and the velocity with the acceleration, the
+ * axes with the angular velocity (algorithms 3, 4: rotating; 2, 5: fixed) */
+static void dead_reckon(const Entity *e, double t, double *p, double *v, double *x, double *y, double *z)
 {
-    double dt = t - e->t, p[3], x[3], y[3], z[3], w[3], wl;
-    float mat[4][4];
+    double dt = t - e->t, w[3], wl;
     int k;
     if (dt < 0)
         dt = 0;
     for (k = 0; k < 3; k++) {
         p[k] = e->pos[k];
-        if (e->dr >= 2)
-            p[k] += e->vel[k] * dt;
-        if (e->dr == 4 || e->dr == 5)
-            p[k] += 0.5 * e->acc[k] * dt * dt;
+        v[k] = 0;
+        if (e->dr >= 2) {
+            p[k] += e->vel[k] * dt + 0.5 * dr_acc(e, k) * dt * dt;
+            v[k] = e->vel[k] + dr_acc(e, k) * dt;
+        }
     }
     body_axes(e->euler, x, y, z);
     if (e->dr == 3 || e->dr == 4) {
@@ -369,6 +386,79 @@ static void reckon(Entity *e, double t)
             rotate(z, w, wl * dt);
         }
     }
+}
+
+/* the place shown at the time t: the dead reckoning, or the smoothing to
+ * it during the period after an update */
+static void shown_place(const Entity *e, double t, double *p, double *v, double *x, double *y, double *z)
+{
+    double s = t - e->sm_t0, h = 0.5 * smooth_period;
+    int k;
+    dead_reckon(e, t, p, v, x, y, z);
+    if (!e->smooth || s < 0 || s >= smooth_period)
+        return;
+    for (k = 0; k < 3; k++) {
+        if (s <= h) {
+            p[k] = e->sm_p0[k] + e->sm_v0[k] * s + 0.5 * e->sm_a1[k] * s * s;
+            v[k] = e->sm_v0[k] + e->sm_a1[k] * s;
+        } else {
+            p[k] = e->sm_pm[k] + e->sm_vm[k] * (s - h) + 0.5 * e->sm_a2[k] * (s - h) * (s - h);
+            v[k] = e->sm_vm[k] + e->sm_a2[k] * (s - h);
+        }
+    }
+    if (e->sm_angle > 0) {
+        double a = e->sm_angle * (1.0 - s / smooth_period);
+        rotate(x, e->sm_axis, a);
+        rotate(y, e->sm_axis, a);
+        rotate(z, e->sm_axis, a);
+    }
+}
+
+/* a new update at the time t: the smoothing goes from the place shown
+ * (p0, v0, the axes a0) to the dead reckoning of the update. The first
+ * half of the period has the acceleration a1, the second a2: the position
+ * and the velocity reach those of the dead reckoning at the end. */
+static void start_smoothing(Entity *e, double t, const double *p0, const double *v0, double a0[3][3])
+{
+    double T = smooth_period, h = 0.5 * T, pn[3], vn[3], an[3][3], m[3][3], sk[3], l;
+    int i, j, k;
+    dead_reckon(e, t, pn, vn, an[0], an[1], an[2]);
+    for (k = 0; k < 3; k++) {
+        double dv = vn[k] - v0[k];
+        e->sm_p0[k] = p0[k];
+        e->sm_v0[k] = v0[k];
+        e->sm_a1[k] = dr_acc(e, k) + 4.0 * (pn[k] - p0[k]) / (T * T) + 3.0 * dv / T;
+        e->sm_a2[k] = 2.0 * dr_acc(e, k) + 2.0 * dv / T - e->sm_a1[k];
+        e->sm_pm[k] = p0[k] + v0[k] * h + 0.5 * e->sm_a1[k] * h * h;
+        e->sm_vm[k] = v0[k] + e->sm_a1[k] * h;
+    }
+    /* the turn m that takes the new axes to the axes shown: its axis (unit:
+     * a turn of a longer axis would scale the axes) and its angle, from its
+     * antisymmetric part and its trace */
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 3; j++)
+            m[i][j] = a0[0][i] * an[0][j] + a0[1][i] * an[1][j] + a0[2][i] * an[2][j];
+    sk[0] = m[2][1] - m[1][2];
+    sk[1] = m[0][2] - m[2][0];
+    sk[2] = m[1][0] - m[0][1];
+    l = sqrt(sk[0] * sk[0] + sk[1] * sk[1] + sk[2] * sk[2]);
+    e->sm_angle = 0;
+    if (l > 1e-12) {
+        for (k = 0; k < 3; k++)
+            e->sm_axis[k] = sk[k] / l;
+        e->sm_angle = atan2(0.5 * l, 0.5 * (m[0][0] + m[1][1] + m[2][2] - 1.0));
+    }
+    e->sm_t0 = t;
+    e->smooth = 1;
+}
+
+/* the matrix of the entity at the time t */
+static void reckon(Entity *e, double t)
+{
+    double p[3], v[3], x[3], y[3], z[3];
+    float mat[4][4];
+    int k;
+    shown_place(e, t, p, v, x, y, z);
     to_terrain(p, e->at);
     dir_to_terrain(p, x, e->fwd);
     dir_to_terrain(p, y, e->right);
@@ -415,6 +505,25 @@ static void entity_state(const unsigned char *q, int len, double t)
             pfAddChild(e->dcs, model);
         pfAddChild(entity_group, e->dcs);
     }
+    /* the place shown now, the start of the smoothing to the update */
+    if (smoothing && smooth_period > 0 && e->shown && t >= e->t) {
+        double p0[3], v0[3], a0[3][3];
+        shown_place(e, t, p0, v0, a0[0], a0[1], a0[2]);
+        e->smooth = 0;
+        e->t = t;
+        for (k = 0; k < 3; k++) {
+            e->vel[k] = f32(q + 36 + 4 * k);
+            e->pos[k] = f64(q + 48 + 8 * k);
+            e->euler[k] = f32(q + 72 + 4 * k);
+            e->acc[k] = f32(q + 104 + 4 * k);
+            e->spin[k] = f32(q + 116 + 4 * k);
+        }
+        e->appearance = u32(q + 84);
+        e->dr = q[88];
+        start_smoothing(e, t, p0, v0, a0);
+        return;
+    }
+    e->smooth = 0;
     e->t = t;
     for (k = 0; k < 3; k++) {
         e->vel[k] = f32(q + 36 + 4 * k);
@@ -916,8 +1025,9 @@ static void draw_status(pfChannel *chan)
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_TEXTURE_2D);
     glColor3f(1, 1, 0.3f);
-    sprintf(text, "%6.1f s  x%.2g%s%s  camera: %s", play_time - records[0].t, speed, paused ? "  paused" : "",
-            loop_play ? "  loop" : "", camera.code >= 0 && camera.code < 10 ? views[camera.code] : "?");
+    sprintf(text, "%6.1f s  x%.2g%s%s%s  camera: %s", play_time - records[0].t, speed, paused ? "  paused" : "",
+            loop_play ? "  loop" : "", smoothing && smooth_period > 0 ? "  smooth" : "",
+            camera.code >= 0 && camera.code < 10 ? views[camera.code] : "?");
     draw_text(10, h - 20, text);
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);
@@ -969,6 +1079,10 @@ static void keyboard(unsigned char key, int x, int y)
     case 'L':
         loop_play = !loop_play;
         break;
+    case 's':
+    case 'S':
+        smoothing = !smoothing;
+        break;
     }
 }
 
@@ -976,7 +1090,7 @@ static void keyboard(unsigned char key, int x, int y)
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-l] file.lgr\n");
+    fprintf(stderr, "usage: lgrplay [-d datadir] [-t terrain.flt] [-s speed] [-p period] [-l] file.lgr\n");
     exit(1);
 }
 
@@ -1001,6 +1115,8 @@ int main(int argc, char **argv)
             speed = (float)atof(argv[++i]);
         else if (strcmp(argv[i], "-l") == 0)
             loop_play = 1;
+        else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc)
+            smooth_period = atof(argv[++i]);
         else if (argv[i][0] == '-')
             usage();
         else
