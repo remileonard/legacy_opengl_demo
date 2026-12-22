@@ -5,7 +5,8 @@
  *
  * Read: the header (units, made meters), the color, material and texture palettes, the
  * vertex palette and the vertex lists (14.2), the old vertices (7, 8, 9),
- * the groups, objects, levels of detail, matrices, external references
+ * the groups (the animated groups: sequences), objects, levels of detail,
+ * matrices, external references
  * (loaded once and shared), the faces with their subfaces (decals) and
  * the billboard faces. The transform records (78, 80...) only describe
  * the matrix, the other records are skipped.
@@ -66,6 +67,15 @@ typedef struct {
     pfNode *bboards;            /* billboard faces, one geoset each */
 } FltBuilder;
 
+/* an animated group: a sequence of its children. The fields of version
+ * 15.8: the count of the loops (0: always), the time of a loop and of the
+ * last frame (0: not given) */
+typedef struct {
+    pfSequence *seq;
+    int swing, backward, loops;
+    float loop_time, last_time;
+} FltAnim;
+
 typedef struct {
     const char *path;
     char dir[1024];
@@ -90,6 +100,9 @@ typedef struct {
     int nverts, maxverts;
     FltBuilder *builders;
     int nbuilders;
+    /* the animated groups, timed when their children are read */
+    FltAnim *anims;
+    int nanims;
 } FltFile;
 
 static unsigned int be16(const unsigned char *p) { return (p[0] << 8) | p[1]; }
@@ -632,6 +645,33 @@ static int tex_slot(const FltFile *f, int index)
     return -1;
 }
 
+/* the animated groups play their children, one after the other: a frame
+ * is the time of a loop divided by the count of frames, else 1/30 s (the
+ * frame of Performer). Backward: the children in the opposite order. */
+static void time_anims(FltFile *f)
+{
+    int i, k;
+    for (i = 0; i < f->nanims; i++) {
+        FltAnim *a = &f->anims[i];
+        pfSequence *s = a->seq;
+        int n = s->nchildren;
+        if (n == 0)
+            continue;
+        if (a->backward)
+            for (k = 0; k < n / 2; k++) {
+                pfNode *c = s->children[k];
+                s->children[k] = s->children[n - 1 - k];
+                s->children[n - 1 - k] = c;
+            }
+        pfSeqTime(s, -1, a->loop_time > 0 ? a->loop_time / n : 1.0f / 30);
+        if (a->last_time > 0)
+            pfSeqTime(s, n - 1, a->last_time);
+        pfSeqInterval(s, a->swing ? PFSEQ_SWING : PFSEQ_CYCLE, 0, -1);
+        pfSeqDuration(s, 1, a->loops > 0 ? a->loops : -1);
+        pfSeqMode(s, PFSEQ_START);
+    }
+}
+
 /* --- reading ------------------------------------------------------------------- */
 
 typedef struct {
@@ -819,6 +859,24 @@ static pfNode *load_flt(const char *file)
                 if (child)
                     pfAddChild(n, child);
                 child = n;
+            } else if (op == OP_GROUP && len >= 20 && (be32(r + 16) & 0x62000000UL)) {
+                /* bits 1, 2, 6 of the flags: an animation forward, swing,
+                 * backward */
+                unsigned long flags = be32(r + 16);
+                FltAnim *a;
+                n = pfNewSeq();
+                child = n;
+                f->anims = (FltAnim *)realloc(f->anims, sizeof(FltAnim) * (f->nanims + 1));
+                a = &f->anims[f->nanims++];
+                memset(a, 0, sizeof(*a));
+                a->seq = n;
+                a->swing = (flags & 0x20000000UL) != 0;
+                a->backward = (flags & 0x02000000UL) && !(flags & 0x40000000UL);
+                if (f->version >= 1580 && len >= 44) {
+                    a->loops = (int)sbe32(r + 32);
+                    a->loop_time = bef(r + 36);
+                    a->last_time = bef(r + 40);
+                }
             } else {
                 n = pfNewGroup();
                 child = n;
@@ -931,6 +989,8 @@ static pfNode *load_flt(const char *file)
     }
     free(face.v);
     build_geometry(f);
+    time_anims(f);
+    free(f->anims);
     free(f->builders);
     free(f->verts);
     free(f->vindex);
