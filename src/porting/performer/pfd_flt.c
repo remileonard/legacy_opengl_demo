@@ -138,6 +138,16 @@ static void index_color(FltFile *f, unsigned int c, float *rgba)
     rgba[3] = 1;
 }
 
+/* the color index of a face or a vertex: from version 15.1, a 32-bit word
+ * at the offset at (the 16-bit word at the offset old is then the color
+ * name); before, the 16-bit word at old */
+static unsigned int color_index(const FltFile *f, const unsigned char *r, int len, int at, int old)
+{
+    if (f->version >= 1510 && len >= at + 4 && be32(r + at) != 0xffffffffUL)
+        return (unsigned int)be32(r + at);
+    return be16(r + old);
+}
+
 static void packed_color(const unsigned char *p, float *rgba)
 {
     /* alpha, blue, green, red */
@@ -191,7 +201,6 @@ static void palette_vertex(FltFile *f, int op, const unsigned char *r, int len, 
         v.hasuv = 1;
         break;
     }
-    (void)len;
     (void)flags_color;
     /* bit 2: no color, bit 3: packed color (bits from the high one) */
     if (!(flags & 0x2000)) {
@@ -199,7 +208,7 @@ static void palette_vertex(FltFile *f, int op, const unsigned char *r, int len, 
         if (flags & 0x1000)
             packed_color(r + pc, v.color);
         else
-            index_color(f, be16(r + 4), v.color);
+            index_color(f, color_index(f, r, len, pc + 4, 4), v.color);
         v.hascolor = 1;
     }
     add_vertex(f, &v);
@@ -857,7 +866,7 @@ static pfNode *load_flt(const char *file)
                 else if ((flags & 0x10000000UL) && len >= 60)
                     packed_color(r + 56, face.color);
                 else
-                    index_color(f, be16(r + 20), face.color);
+                    index_color(f, color_index(f, r, len, 68, 20), face.color);
                 if (face.texture >= 0 && len > 19 && r[19])
                     face.color[0] = face.color[1] = face.color[2] = 1;
                 face.color[3] = 1;
