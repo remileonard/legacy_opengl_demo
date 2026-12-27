@@ -82,7 +82,24 @@ typedef struct {
     float pause, stopped;
     float pitch, roll;          /* of the route, here */
     pfVec3 wpos, wdir;          /* in the world */
+    /* the shadow of the model (its group SHADOW, taken out of the model)
+     * on the ground under it, in a DCS of the file (root); toshadow: from
+     * the space of the parent of the group to the space of the model; low:
+     * the height of the shadow in its group */
+    pfNode *root, *shadow;
+    pfDCS *sdcs;
+    pfMatrix toshadow;
+    float low;
 } Vehicle;
+
+/* the shadows taken out of the models, by model: the models of the
+ * external references are shared */
+typedef struct {
+    pfNode *key, *shadow;
+    pfMatrix toshadow;
+} Shadow;
+static Shadow shadows[MAX_VEHICLES];
+static int nshadows;
 
 /* an eye tied to the vehicle: at xyz in the frame of its path (Y forward,
  * Z up), turned by hpr from the way it goes */
@@ -376,6 +393,68 @@ int pfuiAddTetherView(const char *name, const pfVec3 xyz, const pfVec3 hpr)
     return ntethers++;
 }
 
+/* the name is SHADOW, case ignored */
+static int is_shadow(const pfNode *n)
+{
+    const char *a = n->name, *b = "SHADOW";
+    if (!a)
+        return 0;
+    for (; *a && *b; a++, b++)
+        if (toupper((unsigned char)*a) != *b)
+            return 0;
+    return !*a && !*b;
+}
+
+/* a group SHADOW under n: it is taken out of its parent; m: from the space
+ * of the children of n to the space of the model, given back for the
+ * parent of the group */
+static pfNode *take_shadow(pfNode *n, pfMatrix m, int depth)
+{
+    int i;
+    if (!n || depth > 32)
+        return NULL;
+    for (i = 0; i < n->nchildren; i++) {
+        pfNode *c = n->children[i];
+        pfMatrix cm;
+        pfNode *s;
+        if (is_shadow(c)) {
+            pfRemoveChild(n, c);
+            return c;
+        }
+        pfCopyMat(cm, m);
+        if (c->type == PFNODE_DCS || c->type == PFNODE_SCS)
+            pfMultMat(cm, c->mat, m);
+        if ((s = take_shadow(c, cm, depth + 1)) != NULL) {
+            pfCopyMat(m, cm);
+            return s;
+        }
+    }
+    return NULL;
+}
+
+/* the shadow of a model: the one taken out of the same shared model, or
+ * the group SHADOW of the model */
+static pfNode *model_shadow(pfNode *model, pfMatrix toshadow)
+{
+    pfNode *key = model->nchildren == 1 ? model->children[0] : model;
+    pfNode *s;
+    int i;
+    for (i = 0; i < nshadows; i++)
+        if (shadows[i].key == key) {
+            pfCopyMat(toshadow, shadows[i].toshadow);
+            return shadows[i].shadow;
+        }
+    pfMakeIdentMat(toshadow);
+    s = take_shadow(model, toshadow, 0);
+    if (s && nshadows < MAX_VEHICLES) {
+        shadows[nshadows].key = key;
+        shadows[nshadows].shadow = s;
+        pfCopyMat(shadows[nshadows].toshadow, toshadow);
+        nshadows++;
+    }
+    return s;
+}
+
 /*
  * A route of an OpenFlight file (pfd_flt.c): its points in the space of
  * the route, closed or not; the model that travels it (none: a tour of the
@@ -384,7 +463,7 @@ int pfuiAddTetherView(const char *name, const pfVec3 xyz, const pfVec3 hpr)
  * route to the world; host: a tour; smooth: the delay of the eye.
  */
 int pfuiAddRoute(const char *name, const pfuiRoutePoint *pts, int npts, int closed, pfNode *parent, pfNode *wrap,
-                 pfNode *model, pfMatrix rest, pfMatrix toworld, int host, float smooth)
+                 pfNode *model, pfMatrix rest, pfMatrix toworld, int host, float smooth, pfNode *root)
 {
     Vehicle *v;
     Path *p;
@@ -432,6 +511,22 @@ int pfuiAddRoute(const char *name, const pfuiRoutePoint *pts, int npts, int clos
         v->dcs = pfNewDCS();
         pfReplaceChild(parent, wrap, v->dcs);
         pfAddChild(v->dcs, model);
+        /* the rays to the ground do not hit the vehicles */
+        pfNodeTravMask(v->dcs, PFTRAV_ISECT, 0, PFTRAV_SELF, PF_SET);
+        v->shadow = root ? model_shadow(model, v->toshadow) : NULL;
+        if (v->shadow) {
+            pfSphere sb;
+            v->root = root;
+            v->low = 0;
+            if (v->shadow->nchildren > 0) {
+                pfGetNodeBSphere(v->shadow->children[0], &sb);
+                v->low = sb.center[2];
+            }
+            v->sdcs = pfNewDCS();
+            pfAddChild(v->sdcs, v->shadow);
+            pfAddChild(root, v->sdcs);
+            pfNodeTravMask(v->sdcs, PFTRAV_ISECT, 0, PFTRAV_SELF, PF_SET);
+        }
         pfGetNodeBSphere(model, &v->bs);
         if (v->bs.radius <= 0)
             v->bs.radius = 1;
@@ -485,6 +580,51 @@ static void route_mat(pfMatrix m, const pfVec3 pos, const pfVec3 dir, float roll
     pfCopyVec3(m[1], f);
     pfCopyVec3(m[2], u2);
     pfCopyVec3(m[3], pos);
+}
+
+/* the shadow flat on the ground under the model, turned to its heading,
+ * 0.3 units over the ground; hidden when nothing is under it. frame: from
+ * the space of the vehicle (its DCS) to the world. */
+static void place_shadow(Vehicle *v, pfMatrix dcsmat)
+{
+    pfMatrix a, frame, w;
+    pfSegSet ss;
+    pfHit **hits[PFIS_MAX_SEGS];
+    pfVec3 o, f, up, r, hit;
+    float sc;
+    int k;
+    if (!v->sdcs)
+        return;
+    pfMultMat(a, v->toshadow, dcsmat);
+    pfMultMat(frame, a, v->toworld);
+    pfCopyVec3(o, frame[3]);
+    sc = pfLengthVec3(frame[0]);
+    memset(&ss, 0, sizeof(ss));
+    ss.mode = PFTRAV_IS_PRIM;
+    ss.activeMask = 1;
+    ss.isectMask = 0xffffffffu;
+    pfCopyVec3(ss.segs[0].pos, o);
+    pfSetVec3(ss.segs[0].dir, 0, 0, -1);
+    ss.segs[0].length = 20000 * sc;
+    if (sc <= 0 || pfNodeIsectSegs(v->root, &ss, hits) == 0 || !(hits[0][0]->flags & PFHIT_POINT)) {
+        pfNodeTravMask(v->sdcs, PFTRAV_DRAW, 0, PFTRAV_SELF, PF_SET);
+        return;
+    }
+    pfQueryHit(hits[0][0], PFQHIT_POINT, hit);
+    pfSetVec3(up, 0, 0, 1);
+    pfSetVec3(f, frame[1][0], frame[1][1], 0);
+    if (pfNormalizeVec3(f) < 1e-6f)
+        pfSetVec3(f, 0, 1, 0);
+    pfCrossVec3(r, f, up);
+    pfMakeIdentMat(w);
+    for (k = 0; k < 3; k++) {
+        w[0][k] = r[k] * sc;
+        w[1][k] = f[k] * sc;
+        w[2][k] = up[k] * sc;
+        w[3][k] = hit[k] + up[k] * sc * (0.3f - v->low);
+    }
+    pfDCSMat(v->sdcs, w);
+    pfNodeTravMask(v->sdcs, PFTRAV_DRAW, 0xffffffffu, PFTRAV_SELF, PF_SET);
 }
 
 /* a route moves on: its speed is the speed of the route here (at least 1
@@ -600,6 +740,7 @@ void pfuiUpdateVehicles(void)
                 route_mat(place, v->pos, v->dir, v->roll);
                 pfMultMat(m, v->rest, place);
                 pfDCSMat(v->dcs, m);
+                place_shadow(v, m);
                 /* on board, the model is not seen from the inside */
                 pfNodeTravMask(v->dcs, PFTRAV_DRAW, i == follow && onboard && tether < 0 ? 0 : 0xffffffffu,
                                PFTRAV_SELF, PF_SET);

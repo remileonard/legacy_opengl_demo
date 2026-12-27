@@ -897,9 +897,26 @@ static void route_point(FltFile *f, FltRoute *r, const FltFace *fc, pfMatrix tor
     p->wait = pf_word(c, "WAIT", w, sizeof(w)) ? (float)atof(w) : 0;
 }
 
+/* the templates of the modeler (a group "templat...": the drawings of the
+ * model around it, as the red planes of the 747 of Hong Kong) are not
+ * shown */
+static void remove_templates(pfNode *n, int depth)
+{
+    int i;
+    if (!n || depth > 64)
+        return;
+    for (i = n->nchildren - 1; i >= 0; i--) {
+        pfNode *c = n->children[i];
+        if (c->name && strncmp(c->name, "templat", 7) == 0)
+            pfRemoveChild(n, c);
+        else
+            remove_templates(c, depth + 1);
+    }
+}
+
 /* the routes of the top file go to pfu_path.c: closed when the last point
  * is the first; only the eye travels a route without a model */
-static void add_routes(FltFile *f)
+static void add_routes(FltFile *f, pfNode *root)
 {
     int i;
     for (i = 0; i < f->nroutes; i++) {
@@ -911,7 +928,7 @@ static void add_routes(FltFile *f)
         }
         if (n >= 2)
             pfuiAddRoute(r->name, r->pts, n, closed, r->vparent, r->vwrap, r->vehicle, r->vrest, r->toworld,
-                         r->host || !r->vehicle, r->smooth);
+                         r->host || !r->vehicle, r->smooth, root);
         free(r->pts);
     }
     free(f->routes);
@@ -1301,7 +1318,8 @@ static pfNode *load_flt(const char *file)
     free(face.comment);
     build_geometry(f);
     time_anims(f);
-    add_routes(f);
+    remove_templates(root, 0);
+    add_routes(f, root);
     free(f->anims);
     free(f->builders);
     free(f->verts);

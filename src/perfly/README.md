@@ -267,6 +267,13 @@ with the pitch and the roll of the route. Its model is not drawn. The speed
 is the speed of the points, at least 1 unit per second. An open tour starts
 again 2 s after its end.
 
+A group `SHADOW` in a model of a route is taken out of the model: it lies
+flat on the ground under the model, turned to its heading, 0.3 units over
+the ground, and it is hidden when nothing is under the model. The rays to
+the ground do not hit the models of the routes. The groups whose name
+starts with `templat` (the templates of the modeler, drawn around a model)
+are not shown, in all the OpenFlight files.
+
 Hong Kong has 8 routes: the tour `Host_RT`, the traffic `Demo_Af1` and
 `Demo_Af2`, and the tours with a model `Demo_AF_follow`, `Land_A`, `Land_B`,
 `Taxi_A` and `Taxi_B`. Macau has one tour around the circuit (`HOST_RT`).

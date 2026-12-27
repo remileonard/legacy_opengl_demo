@@ -207,7 +207,7 @@ typedef struct {
     float speed, pitch, roll, wait;
 } pfuiRoutePoint;
 int pfuiAddRoute(const char *name, const pfuiRoutePoint *pts, int npts, int closed, pfNode *parent, pfNode *wrap,
-                 pfNode *model, pfMatrix rest, pfMatrix toworld, int host, float smooth);
+                 pfNode *model, pfMatrix rest, pfMatrix toworld, int host, float smooth, pfNode *root);
 /* the config files of the later perfly (pfu_config.c) */
 int pfuiReadConfig(const char *file, char **args, int *n, int max);
 int pfuiPlaceMenu(pfuWidget *w, pfuGUIString **strs, int **vals);
