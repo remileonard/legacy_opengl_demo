@@ -58,9 +58,12 @@
 #include "keybd.h"
 
 #ifndef	IRISGL
+#ifdef __APPLE__
+#include <OpenGL/glu.h>
+#else	
 #include <GL/glu.h>
 #endif
-
+#endif
 	/*---------------------- Globals ------------------------*/
 
 int PackedAttrFormat = 0 /* check out PFGS_PA_C4UBN3ST2FV3F == 1 */;
