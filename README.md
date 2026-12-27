@@ -137,7 +137,7 @@ See [src/f18/README.md](src/f18/README.md) for the file format and the controls.
 
 ### 🛫 Perfly (IRIS Performer 2.0)
 The database fly-through of IRIS Performer 2.0. Its original sources and the code shared by the Performer samples are built unchanged, on a Performer compatibility layer over OpenGL and freeglut (`src/porting/performer`). Its scene graph and its `.pfb` and `.dwb` loaders are shared with Mekton and the F-18 demo. Features:
-- Loads `.pfb` (Mekton), `.dwb` (F-18), `.obj` (Wavefront) and `.flt` (OpenFlight 14.2 and older) files
+- Loads `.pfb` (Mekton), `.dwb` (F-18), `.obj` (Wavefront), `.flt` (OpenFlight 11 to 15.x, with the animated groups) and `.cflt` (the compressed OpenFlight of the SGI demos: Hong Kong, Macau) files
 - Trackball, drive and fly motion with collisions
 - The GUI panel of libpfutil: buttons, menus, switches, sliders
 - Earth/sky modes, fog, time of day, eye or sun lighting
@@ -314,7 +314,7 @@ legacy_opengl_demo/
     ├── f18/               # F-18 demo and viewer
     ├── perfly/            # Performer 2.0 perfly and its common code, unchanged
     ├── lgrplay/           # Playback of a recorded DIS exercise (.lgr) on the Performer layer
-    ├── porting/performer/ # IRIS Performer layer: scene graph, .pfb, .dwb and .flt loaders, libpfutil, libpfui, libpfdu
+    ├── porting/performer/ # IRIS Performer layer: scene graph, .pfb, .dwb, .flt and .cflt loaders, libpfutil, libpfui, libpfdu
     ├── porting/vega/      # Paradigm Vega layer and its .fst loader (Certain Impact)
     ├── porting/easyscene/ # Coryphaeus EasyScene layer and the .drt files (F-18)
     ├── libtk/             # TK toolkit (X11/GLX to GLUT port)

@@ -38,6 +38,8 @@ static void register_loaders(void)
     pfdRegisterLoader("dwb", pfdLoadFile_dwb);
     pfdRegisterLoader("obj", pfdLoadFile_obj);
     pfdRegisterLoader("flt", pfdLoadFile_flt);
+    /* the compressed OpenFlight of the SGI demos (Hong Kong, Macau) */
+    pfdRegisterLoader("cflt", pfdLoadFile_flt);
 }
 
 /* appends a directory to the file search path */

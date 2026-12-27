@@ -6,7 +6,8 @@
  * Read: the header (units, made meters), the color, material and texture palettes, the
  * vertex palette and the vertex lists (14.2), the old vertices (7, 8, 9),
  * the groups (the animated groups: sequences), objects, levels of detail,
- * matrices, external references
+ * matrices, external references, the compressed OpenFlight of the SGI
+ * demos (.cflt: the file names compressed by their beginning)
  * (loaded once and shared), the faces with their subfaces (decals) and
  * the billboard faces. The transform records (78, 80...) only describe
  * the matrix, the other records are skipped.
@@ -497,14 +498,79 @@ static void build_geometry(FltFile *f)
 
 static struct { char path[1024]; pfNode *node; } refcache[256];
 static int nrefcache;
+
+/* the folder of the first file: the root of the database */
+static char db_root[1024];
+
+/* the names of the .cflt (the compressed OpenFlight of the SGI demos):
+ * n slashes (n of 2 or more) stand for the path of the database on its
+ * machine ("/DATABASE/macau/", n its length), and the rest of the name is
+ * in the folder of the first file. One slash is a path from the root, as
+ * in a .flt. 1 if the name was compressed. */
+static int expand_name(const char *name, char *out, size_t size)
+{
+    size_t n = 0;
+    while (name[n] == '/')
+        n++;
+    if (n < 2) {
+        snprintf(out, size, "%s", name);
+        return 0;
+    }
+    snprintf(out, size, "%s%s", db_root, name + n);
+    return 1;
+}
+
+/* a name in a folder, or on the file path when the folder is NULL */
+static int find_in(const char *dir, const char *name, char *found)
+{
+    char path[4096];
+    if (!dir)
+        return pfFindFile(name, found, R_OK);
+    snprintf(path, sizeof(path), "%.1200s%.2047s", dir, name);
+    return pfFindFile(path, found, R_OK);
+}
+
+/* the file of a name, as the loader of r4nkine: compressed (.cflt) or
+ * absolute as it is; else next to the file, in the folder above it
+ * (models/x.flt names texture/y.rgb, beside models/) and on the file
+ * path. Then the ends of the path, from the longest: a database copied
+ * with its folders ("/DATABASE/town/texture/road.rgb" in
+ * town/texture/road.rgb). Then the base name next to the file, in the
+ * texture folders and on the file path. 0 if none. */
+static int find_name(const FltFile *f, const char *name, char *found)
+{
+    char full[2048], up[1100], dirs[3][1200];
+    const char *base, *p;
+    int k;
+    if (!name[0])
+        return 0;
+    snprintf(up, sizeof(up), "%s../", f->dir);
+    if (expand_name(name, full, sizeof(full)) || full[0] == '/') {
+        if (pfFindFile(full, found, R_OK))
+            return 1;
+    } else if (find_in(f->dir, full, found) || find_in(up, full, found) || find_in(NULL, full, found)) {
+        return 1;
+    }
+    base = strrchr(full, '/');
+    for (p = strchr(full + 1, '/'); p && base && p < base; p = strchr(p + 1, '/'))
+        if (find_in(f->dir, p + 1, found) || find_in(up, p + 1, found) || find_in(NULL, p + 1, found))
+            return 1;
+    base = base ? base + 1 : full;
+    snprintf(dirs[0], sizeof(dirs[0]), "%s", f->dir);
+    snprintf(dirs[1], sizeof(dirs[1]), "%s../textures/", f->dir);
+    snprintf(dirs[2], sizeof(dirs[2]), "%stextures/", f->dir);
+    for (k = 0; k < 3; k++)
+        if (find_in(dirs[k], base, found))
+            return 1;
+    return find_in(NULL, base, found);
+}
 static int load_depth;
 
 static pfNode *load_flt(const char *file);
 
 static pfNode *external_ref(FltFile *f, const char *name)
 {
-    char path[2048], found[4096];
-    const char *base;
+    char found[4096];
     int i;
     /* "file.flt<node>" names a node: the whole file is used */
     char nm[256];
@@ -513,13 +579,19 @@ static pfNode *external_ref(FltFile *f, const char *name)
     nm[sizeof(nm) - 1] = '\0';
     if ((lt = strchr(nm, '<')) != NULL)
         *lt = '\0';
-    if (nm[0] == '/')
-        strcpy(path, nm);
-    else
-        sprintf(path, "%s%s", f->dir, nm);
-    if (!pfFindFile(path, found, R_OK)) {
-        base = strrchr(nm, '/');
-        if (!pfFindFile(base ? base + 1 : nm, found, R_OK)) {
+    if (!find_name(f, nm, found)) {
+        /* a .cflt for a .flt, and the reverse */
+        char other[256];
+        size_t l = strlen(nm);
+        int ok = 0;
+        if (l > 5 && strcmp(nm + l - 5, ".cflt") == 0) {
+            snprintf(other, sizeof(other), "%.*s.flt", (int)(l - 5), nm);
+            ok = find_name(f, other, found);
+        } else if (l > 4 && strcmp(nm + l - 4, ".flt") == 0) {
+            snprintf(other, sizeof(other), "%.*s.cflt", (int)(l - 4), nm);
+            ok = find_name(f, other, found);
+        }
+        if (!ok) {
             pfNotify(PFNFY_WARN, PFNFY_RESOURCE, "pfdLoadFile_flt: %s not found", nm);
             return NULL;
         }
@@ -599,7 +671,7 @@ static pfTexture *cached_texture(const char *path)
 
 static void load_texture(FltFile *f, const unsigned char *r, int len)
 {
-    char name[256], path[2048], found[4096];
+    char name[256], found[4096];
     int idx, namelen = f->version >= 13 ? 200 : 80;
     pfTexture *t;
     const char *ext;
@@ -613,16 +685,9 @@ static void load_texture(FltFile *f, const unsigned char *r, int len)
     /* the name as given (absolute, or next to the file), then its base
      * name on the file path: the absolute paths of the machines where the
      * databases were made (/usr/mg/..., /show/...) are not there */
-    if (name[0] == '/')
-        strcpy(path, name);
-    else
-        sprintf(path, "%s%s", f->dir, name);
-    if (!pfFindFile(path, found, R_OK)) {
-        const char *base = strrchr(name, '/');
-        if (!pfFindFile(base ? base + 1 : name, found, R_OK)) {
-            pfNotify(PFNFY_NOTICE, PFNFY_RESOURCE, "pfdLoadFile_flt: texture %s not found", name);
-            return;
-        }
+    if (!find_name(f, name, found)) {
+        pfNotify(PFNFY_NOTICE, PFNFY_RESOURCE, "pfdLoadFile_flt: texture %s not found", name);
+        return;
     }
     t = cached_texture(found);
     if (!t)
@@ -1016,6 +1081,19 @@ pfNode *pfdLoadFile_flt(const char *file)
     if (!pfFindFile(file, path, R_OK)) {
         pfNotify(PFNFY_WARN, PFNFY_RESOURCE, "pfdLoadFile_flt: cannot open %s", file);
         return NULL;
+    }
+    /* the root of the database: the folder of the file */
+    {
+        const char *sl = strrchr(path, '/');
+#ifdef _WIN32
+        const char *bs = strrchr(path, '\\');
+        if (bs && (!sl || bs > sl))
+            sl = bs;
+#endif
+        if (sl)
+            snprintf(db_root, sizeof(db_root), "%.*s/", (int)(sl - path), path);
+        else
+            db_root[0] = '\0';
     }
     n = load_flt(path);
     if (!n)
