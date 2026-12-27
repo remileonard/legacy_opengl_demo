@@ -436,6 +436,11 @@ static pfGeoState *batch_gstate(FltFile *f, const FltBatch *b)
     gs->lighting = m != NULL;
     gs->texturing = tex != NULL;
     gs->texture = tex;
+    if (tex && tex->blend) {
+        /* BLEND: color * (1 - texel) + white * texel */
+        static pfTexEnv blend_env = { GL_BLEND, { 1, 1, 1, 1 } };
+        gs->texenv = &blend_env;
+    }
     gs->lpoint = 0;
     gs->transparency = b->transp;
     gs->cullface = b->drawtype == 0 && !b->decal ? GL_BACK : 0;
@@ -648,12 +653,14 @@ static pfNode *external_ref(FltFile *f, const char *name)
 
 /*
  * The texture attribute file next to an image (name.attr): the wrap of
- * u at 40 and of v at 44 (0 repeat, 1 clamp, 3 the method at 36).
+ * u at 40 and of v at 44 (0 repeat, 1 clamp, 3 the method at 36), and the
+ * environment at 60 (1: BLEND, the face color to white by the texel: the
+ * clouds of the sky of Hong Kong).
  */
 static void read_attr(pfTexture *t, const char *image)
 {
     char path[4096];
-    unsigned char a[48];
+    unsigned char a[64];
     FILE *fp;
     int k, method;
     sprintf(path, "%.4000s.attr", image);
@@ -670,6 +677,7 @@ static void read_attr(pfTexture *t, const char *image)
             else
                 t->wrap_t = w == 1 ? GL_CLAMP_TO_EDGE : 0;
         }
+        t->blend = sbe32(a + 60) == 1;
     }
     fclose(fp);
 }

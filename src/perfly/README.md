@@ -139,7 +139,8 @@ It skips the transform records that only describe a matrix and the light
 source palette.
 
 The texture attribute files (`name.rgb.attr`) give the wrap of the
-textures. The mountain walls of the toon and town skies clamp their v
+textures and their environment: with BLEND, the texel takes the face
+color to white (the clouds of the sky of Hong Kong, `sky.int`). The mountain walls of the toon and town skies clamp their v
 coordinate, which goes slightly past 1. With the default repeat, a dark
 band from the bottom of the image showed along the top of the walls.
 
@@ -241,6 +242,12 @@ The Motion menu of the GUI lists them too: Follow (chase view) and Ride
 (on board) for each vehicle, after Trackball, Drive and Fly. The layer
 extends the menu when perfly makes it, so `gui.c` is unchanged. The keys go
 through the menu, so the menu shows the vehicle that the keys select.
+
+The far plane of the drawing reaches the whole scene: at least the
+distance from the eye to the center of the scene plus its radius, as the
+automatic clip planes of r4fly. The far plane of perfly (twice the radius
+of the scene) cut the wall of clouds of Hong Kong (150 km around the
+center) when the eye was away from the center.
 
 ## Routes of the SGI demos
 

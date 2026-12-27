@@ -83,6 +83,7 @@ typedef struct pfTexture {
     unsigned int *image;   /* RGBA, bottom row first */
     int xsize, ysize, comps;
     int wrap_s, wrap_t;    /* GL wrap mode, 0 for GL_REPEAT */
+    int blend;             /* the BLEND environment of its .attr (OpenFlight) */
 } pfTexture;
 
 typedef struct pfTexEnv {

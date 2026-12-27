@@ -767,10 +767,42 @@ void pfGetChanBaseFrust(pfChannel *c, pfFrustum *f)
     f->b = -f->t;
 }
 
+/*
+ * The far plane of the drawing reaches the whole scene, as the automatic
+ * clip planes of r4nkine: at least the distance from the eye to the center
+ * of the scene plus its radius. The far plane that perfly gives (twice the
+ * radius of the scene, from its center) cuts the sky of Hong Kong (a wall
+ * of clouds 150 km around the center) when the eye is away from the
+ * center. The sphere of the scene is computed once for each scene.
+ */
+static float scene_far(pfChannel *c)
+{
+    static pfScene *last;
+    static pfSphere s;
+    pfScene *scene = pfGetChanScene(c);
+    pfMatrix m;
+    pfVec3 d;
+    if (!scene)
+        return 0;
+    if (scene != last) {
+        pfGetNodeBSphere(scene, &s);
+        last = scene;
+    }
+    if (s.radius <= 0)
+        return 0;
+    pfGetChanOffsetViewMat(c, m);
+    pfSubVec3(d, m[3], s.center);
+    return pfLengthVec3(d) + s.radius;
+}
+
 void pfiChanProjection(pfChannel *c)
 {
     pfFrustum f;
+    float far_;
     pfGetChanBaseFrust(c, &f);
+    far_ = scene_far(c);
+    if (far_ > f.far_)
+        f.far_ = far_;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glFrustum(f.l, f.r, f.b, f.t, f.near_, f.far_);
