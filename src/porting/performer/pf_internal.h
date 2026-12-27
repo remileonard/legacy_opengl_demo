@@ -199,6 +199,15 @@ int pfuiVehicleMenu(pfuWidget *w, pfuGUIString **strs, int **vals, int n);
 void pfuiDrawVehicleName(pfChannel *chan);
 void pfuiVehicleRest(int vehicle, const pfVec3 xyz, const pfVec3 hpr, float scale);
 int pfuiAddTetherView(const char *name, const pfVec3 xyz, const pfVec3 hpr);
+/* a point of a route of the SGI demos (*PF comments of OpenFlight): in the
+ * space of the route, its speed (units a second), pitch and roll
+ * (degrees), and its wait (seconds) */
+typedef struct {
+    pfVec3 pos;
+    float speed, pitch, roll, wait;
+} pfuiRoutePoint;
+int pfuiAddRoute(const char *name, const pfuiRoutePoint *pts, int npts, int closed, pfNode *parent, pfNode *wrap,
+                 pfNode *model, pfMatrix rest, pfMatrix toworld, int host, float smooth);
 /* the config files of the later perfly (pfu_config.c) */
 int pfuiReadConfig(const char *file, char **args, int *n, int max);
 int pfuiPlaceMenu(pfuWidget *w, pfuGUIString **strs, int **vals);

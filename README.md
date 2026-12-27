@@ -139,6 +139,7 @@ See [src/f18/README.md](src/f18/README.md) for the file format and the controls.
 The database fly-through of IRIS Performer 2.0. Its original sources and the code shared by the Performer samples are built unchanged, on a Performer compatibility layer over OpenGL and freeglut (`src/porting/performer`). Its scene graph and its `.pfb` and `.dwb` loaders are shared with Mekton and the F-18 demo. Features:
 - Loads `.pfb` (Mekton), `.dwb` (F-18), `.obj` (Wavefront), `.flt` (OpenFlight 11 to 15.x, with the animated groups) and `.cflt` (the compressed OpenFlight of the SGI demos: Hong Kong, Macau) files
 - Trackball, drive and fly motion with collisions
+- The vehicles on the `.path` files of a later perfly, and the routes of the SGI demos (`*PF` comments of OpenFlight: tours of the eye and traffic)
 - The GUI panel of libpfutil: buttons, menus, switches, sliders
 - Earth/sky modes, fog, time of day, eye or sun lighting
 - Draw styles (points, lines, dashed, haloed, hidden, scribed), statistics, scene-graph display, snapshots

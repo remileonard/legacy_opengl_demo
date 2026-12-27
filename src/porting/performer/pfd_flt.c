@@ -7,7 +7,11 @@
  * vertex palette and the vertex lists (14.2), the old vertices (7, 8, 9),
  * the groups (the animated groups: sequences), objects, levels of detail,
  * matrices, external references, the compressed OpenFlight of the SGI
- * demos (.cflt: the file names compressed by their beginning)
+ * demos (.cflt: the file names compressed by their beginning), and the
+ * routes of the SGI demos in the *PF comments of the top file: a group
+ * with ROUTE, the faces of one vertex under it are its points (UNITS,
+ * SPEED, P, R, WAIT), an external reference under it its model, HOST_RT
+ * or HOST_START a tour of the eye (pfu_path.c, pfuiAddRoute)
  * (loaded once and shared), the faces with their subfaces (decals) and
  * the billboard faces. The transform records (78, 80...) only describe
  * the matrix, the other records are skipped.
@@ -18,6 +22,7 @@
  */
 #include "pf_internal.h"
 
+#include <ctype.h>
 #include <math.h>
 
 /* records */
@@ -25,6 +30,7 @@ enum {
     OP_HEADER = 1, OP_GROUP = 2, OP_OLD_LOD = 3, OP_OBJECT = 4, OP_FACE = 5,
     OP_OLD_VERTEX = 7, OP_OLD_VERTEX_COLOR = 8, OP_OLD_VERTEX_NORMAL = 9,
     OP_PUSH = 10, OP_POP = 11, OP_PUSH_SUBFACE = 19, OP_POP_SUBFACE = 20,
+    OP_COMMENT = 31, OP_LONG_ID = 33,
     OP_COLOR_PALETTE = 32, OP_MATRIX = 49, OP_EXTREF = 63, OP_TEXTURE = 64,
     OP_MATERIAL_TABLE = 66, OP_VERTEX_PALETTE = 67, OP_VERTEX_C = 68,
     OP_VERTEX_CN = 69, OP_VERTEX_CNT = 70, OP_VERTEX_CT = 71, OP_VERTEX_LIST = 72,
@@ -50,6 +56,7 @@ typedef struct {
     int subface;
     int n, max;
     FltVertex *v;
+    char *comment;              /* a point of a route: its *PF comment */
 } FltFace;
 
 /* the geosets made under a node */
@@ -76,6 +83,21 @@ typedef struct {
     int swing, backward, loops;
     float loop_time, last_time;
 } FltAnim;
+
+/* a route of the SGI demos: its group, its points in the space of the
+ * group (under its matrix), its model (an external reference under it, in
+ * parent as wrap: the model or its first matrix, rest the matrices of the
+ * model), from the space of the route to the file */
+typedef struct {
+    char name[64];
+    pfNode *node;
+    int host;
+    float smooth;
+    pfuiRoutePoint *pts;
+    int npts;
+    pfNode *vehicle, *vparent, *vwrap;
+    pfMatrix vrest, toworld;
+} FltRoute;
 
 typedef struct {
     const char *path;
@@ -104,6 +126,13 @@ typedef struct {
     /* the animated groups, timed when their children are read */
     FltAnim *anims;
     int nanims;
+    /* the routes of the top file; the route of the last node (its
+     * comment), the matrices of the last node, the units of the speeds */
+    int top;
+    FltRoute *routes;
+    int nroutes, lastroute;
+    pfMatrix lastmat;
+    char units[16];
 } FltFile;
 
 static unsigned int be16(const unsigned char *p) { return (p[0] << 8) | p[1]; }
@@ -742,7 +771,151 @@ static void time_anims(FltFile *f)
 typedef struct {
     pfNode *container;          /* NULL: the level of a face */
     FltFace face;               /* the face whose vertices follow */
+    /* the route of the level (-1: none), from its space to the space of
+     * the route and to the file */
+    int route;
+    pfMatrix toroute, toroot;
 } Level;
+
+/* the first n characters of a and b are the same, case ignored (MSVC has
+ * no strncasecmp) */
+static int same_chars(const char *a, const char *b, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++)
+        if (toupper((unsigned char)a[i]) != toupper((unsigned char)b[i]))
+            return 0;
+    return 1;
+}
+
+static int same_text(const char *a, const char *b)
+{
+    return strlen(a) == strlen(b) && same_chars(a, b, strlen(a));
+}
+
+/* the value of a word of a *PF comment (KEY= value, or a word alone: "1");
+ * NULL if the comment has not the word */
+static const char *pf_word(const char *text, const char *key, char *value, size_t size)
+{
+    const char *line;
+    size_t kl = strlen(key);
+    if (strncmp(text, "*PF", 3) != 0)
+        return NULL;
+    for (line = text + 3; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        const char *a = line, *e;
+        size_t n;
+        while (*a == ' ' || *a == '\t')
+            a++;
+        for (e = a; *e && *e != '=' && *e != '\n' && *e != '\r' && *e != ' ' && *e != '\t'; e++)
+            ;
+        if ((size_t)(e - a) != kl || !same_chars(a, key, kl))
+            continue;
+        while (*e == ' ' || *e == '\t')
+            e++;
+        if (*e != '=') {
+            snprintf(value, size, "1");
+            return value;
+        }
+        e++;
+        while (*e == ' ' || *e == '\t')
+            e++;
+        for (n = 0; e[n] && e[n] != '\n' && e[n] != '\r' && n + 1 < size; n++)
+            value[n] = e[n];
+        while (n > 0 && (value[n - 1] == ' ' || value[n - 1] == '\t'))
+            n--;
+        value[n] = '\0';
+        return value;
+    }
+    return NULL;
+}
+
+/* meters a second in one unit of the *PF speeds (MPH by default) */
+static double speed_unit(const char *u)
+{
+    if (same_text(u, "KTS") || same_text(u, "KNOTS") || same_text(u, "KT"))
+        return 1852.0 / 3600.0;
+    if (same_text(u, "KPH") || same_text(u, "KMH") || same_text(u, "KM/H"))
+        return 1000.0 / 3600.0;
+    if (same_text(u, "MPS") || same_text(u, "M/S"))
+        return 1;
+    if (same_text(u, "FPS") || same_text(u, "FT/S"))
+        return 0.3048;
+    return 1609.344 / 3600.0;
+}
+
+/* a *PF comment of a node: ROUTE makes a route of it (HOST_START: a tour,
+ * SMOOTH_TIME: the delay of the eye); HOST_RT or HOST_START on a node of a
+ * route: the eye travels the route */
+static void node_comment(FltFile *f, pfNode *n, const char *text, int route)
+{
+    char w[64];
+    if (!f->top)
+        return;
+    if (pf_word(text, "ROUTE", w, sizeof(w))) {
+        FltRoute *r;
+        f->routes = (FltRoute *)realloc(f->routes, sizeof(FltRoute) * (f->nroutes + 1));
+        r = &f->routes[f->nroutes];
+        memset(r, 0, sizeof(*r));
+        snprintf(r->name, sizeof(r->name), "%s", n->name ? n->name : "route");
+        r->node = n;
+        if (pf_word(text, "SMOOTH_TIME", w, sizeof(w)))
+            r->smooth = (float)atof(w);
+        pfMakeIdentMat(r->vrest);
+        pfMakeIdentMat(r->toworld);
+        f->lastroute = route = f->nroutes++;
+    }
+    if (route >= 0 && (pf_word(text, "HOST_RT", w, sizeof(w)) || pf_word(text, "HOST_START", w, sizeof(w))))
+        f->routes[route].host = 1;
+}
+
+/* a face of one vertex in a route: a point in the space of the route, with
+ * the speed, the pitch and the roll of its comment (those of the point
+ * before when it gives none), and its wait */
+static void route_point(FltFile *f, FltRoute *r, const FltFace *fc, pfMatrix toroute)
+{
+    pfuiRoutePoint *p;
+    pfVec3 v;
+    char w[64];
+    const char *c = fc->comment ? fc->comment : "";
+    r->pts = (pfuiRoutePoint *)realloc(r->pts, sizeof(pfuiRoutePoint) * (r->npts + 1));
+    p = &r->pts[r->npts];
+    if (r->npts > 0)
+        *p = r->pts[r->npts - 1];
+    else
+        memset(p, 0, sizeof(*p));
+    r->npts++;
+    pfSetVec3(v, (float)fc->v[0].xyz[0], (float)fc->v[0].xyz[1], (float)fc->v[0].xyz[2]);
+    pfXformPt3(p->pos, v, toroute);
+    if (pf_word(c, "UNITS", w, sizeof(w)))
+        snprintf(f->units, sizeof(f->units), "%.15s", w);
+    if (pf_word(c, "SPEED", w, sizeof(w)))
+        p->speed = (float)(atof(w) * speed_unit(f->units));
+    if (pf_word(c, "P", w, sizeof(w)))
+        p->pitch = (float)atof(w);
+    if (pf_word(c, "R", w, sizeof(w)))
+        p->roll = (float)atof(w);
+    p->wait = pf_word(c, "WAIT", w, sizeof(w)) ? (float)atof(w) : 0;
+}
+
+/* the routes of the top file go to pfu_path.c: closed when the last point
+ * is the first; only the eye travels a route without a model */
+static void add_routes(FltFile *f)
+{
+    int i;
+    for (i = 0; i < f->nroutes; i++) {
+        FltRoute *r = &f->routes[i];
+        int closed = 0, n = r->npts;
+        if (n > 2 && pfDistancePt3(r->pts[0].pos, r->pts[n - 1].pos) < 1e-3f * (1 + pfLengthVec3(r->pts[0].pos))) {
+            n--;
+            closed = 1;
+        }
+        if (n >= 2)
+            pfuiAddRoute(r->name, r->pts, n, closed, r->vparent, r->vwrap, r->vehicle, r->vrest, r->toworld,
+                         r->host || !r->vehicle, r->smooth);
+        free(r->pts);
+    }
+    free(f->routes);
+}
 
 static pfNode *load_flt(const char *file)
 {
@@ -788,6 +961,13 @@ static pfNode *load_flt(const char *file)
     root->name = (char *)malloc(strlen(file) + 1);
     strcpy(root->name, file);
     stack[0].container = root;
+    stack[0].route = -1;
+    pfMakeIdentMat(stack[0].toroute);
+    pfMakeIdentMat(stack[0].toroot);
+    f->top = load_depth == 0;
+    f->lastroute = -1;
+    pfMakeIdentMat(f->lastmat);
+    strcpy(f->units, "MPH");
     last = root;
 
     for (pos = 0; pos + 4 <= size;) {
@@ -957,6 +1137,14 @@ static pfNode *load_flt(const char *file)
             /* the children of the next push go into child */
             n->userdata = child;
             lastface = 0;
+            f->lastroute = -1;
+            pfMakeIdentMat(f->lastmat);
+            /* the model of a route: the first external reference in it */
+            if (op == OP_EXTREF && stack[depth].route >= 0 && !f->routes[stack[depth].route].vehicle) {
+                FltRoute *rt = &f->routes[stack[depth].route];
+                rt->vehicle = rt->vwrap = n;
+                rt->vparent = parent;
+            }
             break;
         }
         case OP_MATRIX:
@@ -971,10 +1159,50 @@ static pfNode *load_flt(const char *file)
                 pfReplaceChild(lastparent, last, scs);
                 pfAddChild(scs, last);
                 lastparent = scs;
+                /* the matrices of the node: the new one first */
+                {
+                    pfMatrix t;
+                    pfMultMat(t, m, f->lastmat);
+                    pfCopyMat(f->lastmat, t);
+                }
+                for (k = 0; k < f->nroutes; k++)
+                    if (f->routes[k].vehicle == last) {
+                        if (f->routes[k].vwrap == last)
+                            f->routes[k].vwrap = scs;
+                        pfCopyMat(f->routes[k].vrest, f->lastmat);
+                    }
+            }
+            break;
+        case OP_COMMENT:
+            if (len > 4) {
+                char *text = (char *)malloc(len - 3);
+                memcpy(text, r + 4, len - 4);
+                text[len - 4] = '\0';
+                if (lastface) {
+                    free(face.comment);
+                    face.comment = text;
+                    text = NULL;
+                } else if (last) {
+                    node_comment(f, last, text, stack[depth].route);
+                }
+                free(text);
+            }
+            break;
+        case OP_LONG_ID:
+            /* the long name of the last node (and of its route) */
+            if (!lastface && last && len > 4) {
+                int l = (int)strnlen((const char *)r + 4, len - 4);
+                free(last->name);
+                last->name = (char *)malloc(l + 1);
+                memcpy(last->name, r + 4, l);
+                last->name[l] = '\0';
+                if (f->lastroute >= 0)
+                    snprintf(f->routes[f->lastroute].name, sizeof(f->routes[0].name), "%s", last->name);
             }
             break;
         case OP_FACE:
             free(face.v);
+            free(face.comment);
             memset(&face, 0, sizeof(face));
             face.subface = subface;
             face.drawtype = len > 18 ? r[18] : 0;
@@ -1021,9 +1249,23 @@ static pfNode *load_flt(const char *file)
                     stack[depth].container = NULL;
                     stack[depth].face = face;
                     memset(&face, 0, sizeof(face));
-                } else
+                    stack[depth].route = stack[depth - 1].route;
+                    pfCopyMat(stack[depth].toroute, stack[depth - 1].toroute);
+                    pfCopyMat(stack[depth].toroot, stack[depth - 1].toroot);
+                } else {
                     stack[depth].container = last && last->userdata ? (pfNode *)last->userdata :
                                              last ? last : parent;
+                    /* the space of the children of the last node */
+                    pfMultMat(stack[depth].toroot, f->lastmat, stack[depth - 1].toroot);
+                    if (f->lastroute >= 0) {
+                        stack[depth].route = f->lastroute;
+                        pfMakeIdentMat(stack[depth].toroute);
+                        pfCopyMat(f->routes[f->lastroute].toworld, stack[depth].toroot);
+                    } else {
+                        stack[depth].route = stack[depth - 1].route;
+                        pfMultMat(stack[depth].toroute, f->lastmat, stack[depth - 1].toroute);
+                    }
+                }
             }
             lastface = 0;
             break;
@@ -1034,9 +1276,12 @@ static pfNode *load_flt(const char *file)
                     int d = depth - 1;
                     while (!owner && d > 0)
                         owner = stack[--d].container;
-                    if (owner)
+                    if (stack[depth].route >= 0 && stack[depth].face.n == 1)
+                        route_point(f, &f->routes[stack[depth].route], &stack[depth].face, stack[depth].toroute);
+                    else if (owner)
                         add_face(f, builder(f, owner), &stack[depth].face);
                     free(stack[depth].face.v);
+                    free(stack[depth].face.comment);
                 }
                 depth--;
             }
@@ -1053,8 +1298,10 @@ static pfNode *load_flt(const char *file)
         pos += len;
     }
     free(face.v);
+    free(face.comment);
     build_geometry(f);
     time_anims(f);
+    add_routes(f);
     free(f->anims);
     free(f->builders);
     free(f->verts);

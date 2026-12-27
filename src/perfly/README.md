@@ -46,7 +46,7 @@ The layer is made of these files:
 | `pfu_util.c` | window input as Performer events (`pfuMouse`, `pfuEventStream`), messages, draw styles, scene-graph display, SGI image snapshots, texture lists, side-by-side channels (MCO) |
 | `pfu_gui.c` | the GUI panel and its widgets: buttons, switches, menu buttons, radio buttons, linear and log sliders, message bar |
 | `pfi_xformer.c` | the `pfiTDFXformer`: trackball, drive and fly, with collisions |
-| `pfu_path.c` | the vehicles on `.path` files |
+| `pfu_path.c` | the vehicles on `.path` files and the routes of the SGI demos |
 | `pfu_config.c` | the config files of the later perfly (`.perfly`) |
 | `pfu_face.c` | the worlds of `perfly.face` (see below) |
 
@@ -143,10 +143,20 @@ textures. The mountain walls of the toon and town skies clamp their v
 coordinate, which goes slightly past 1. With the default repeat, a dark
 band from the bottom of the image showed along the top of the walls.
 
-Textures are searched in this order:
+Textures and external references are searched in this order:
 
-1. the name as written (absolute, or relative to the `.flt` file);
-2. its base name on the file path (`-F`).
+1. the name as written (absolute, or relative to the `.flt` file), the
+   folder above the file (`models/x.flt` names `texture/y.rgb`, beside
+   `models/`), and the file path (`-F`);
+2. the ends of the name, from the longest (`/DATABASE/town/texture/road.rgb`
+   in `town/texture/road.rgb`), in the same places;
+3. its base name next to the file, in its `textures` folders and on the
+   file path.
+
+A `.cflt` (the compressed OpenFlight of the SGI demos: Hong Kong, Macau) is
+read as a `.flt`. At the start of its file names, n slashes (n of 2 or
+more) stand for the folder of the first file. An external reference to a
+`.cflt` takes a `.flt` of the same name, and the reverse.
 
 So the absolute paths of the machines where the databases were made
 (`/usr/mg/Flt/Txt/...`, `/show/town/pftexture/...`) still find their
@@ -231,6 +241,35 @@ The Motion menu of the GUI lists them too: Follow (chase view) and Ride
 (on board) for each vehicle, after Trackball, Drive and Fly. The layer
 extends the menu when perfly makes it, so `gui.c` is unchanged. The keys go
 through the menu, so the menu shows the vehicle that the keys select.
+
+## Routes of the SGI demos
+
+The OpenFlight files of the SGI demos (Hong Kong, Macau) hold their routes
+in `*PF` comments. The loader reads the routes of the top file:
+
+- a group with `ROUTE` is a route; its long name is the name of the route;
+- the faces of one vertex under it are its points, in their order. Their
+  comment gives `UNITS=` (MPH by default, KTS, KPH, MPS, FPS), `SPEED=`,
+  `P=` (pitch) and `R=` (roll, the right side down), in degrees; a point
+  without a value takes the value of the point before. `WAIT=` stops there
+  for that count of seconds. These faces are not drawn;
+- the first external reference under it is its model, which faces +Y;
+- `HOST_RT` (on the group or on a node in it) or `HOST_START`: the eye
+  travels the route, a tour. `SMOOTH_TIME=` delays the angles of the eye
+  in seconds;
+- a route whose last point is its first one is closed.
+
+A route with a model and without `HOST_RT` is traffic: its model always
+travels the route. A tour moves only while the eye rides it, from the
+Motion menu (Ride) or the `v` key. A tour without a model has only the Ride
+entry. On board, the eye is on the points of the route, turned along it,
+with the pitch and the roll of the route. Its model is not drawn. The speed
+is the speed of the points, at least 1 unit per second. An open tour starts
+again 2 s after its end.
+
+Hong Kong has 8 routes: the tour `Host_RT`, the traffic `Demo_Af1` and
+`Demo_Af2`, and the tours with a model `Demo_AF_follow`, `Land_A`, `Land_B`,
+`Taxi_A` and `Taxi_B`. Macau has one tour around the circuit (`HOST_RT`).
 
 The name of the followed vehicle is shown at the bottom of the view. When
 it is left, trackball mode comes back to its view, and drive and fly modes
