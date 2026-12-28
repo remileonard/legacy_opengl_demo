@@ -133,7 +133,19 @@ The `.flt` loader reads:
 - faces with their colors, materials, textures and draw types (solid,
   two-sided, wireframe, points);
 - subfaces, drawn as decals;
-- billboard faces, turned toward the eye around Z.
+- billboard faces, turned toward the eye around Z;
+- the objects of the zones (`*PF ZONE_ABOX`, `ZONE_GBOX`) give a volume,
+  as in r4fly: they are not drawn and not hit. The zones do not switch
+  their groups.
+
+The decals follow the rules of r4fly. The level of a subface is the count
+of subfaces it is in (1 to 7). Each level is pulled toward the eye over
+the level under it (a polygon offset of -level, -4 x level). A decal does
+not write the depth while it is drawn: its base did, so the last decal
+drawn over a place is seen instead of fighting at the same depth. Then the
+decals write their depth, without color. The transparent decals keep
+their offset. The opaque faces pass the depth test at the same depth
+(`GL_LEQUAL`), so the last one drawn is seen, as in r4fly.
 
 It skips the transform records that only describe a matrix and the light
 source palette.

@@ -325,7 +325,9 @@ static void add_face(FltFile *f, FltBuilder *bu, FltFace *fc)
     FltBatch *b = NULL, local;
     float fn[3], col[4];
     double center[3];
-    int i, k, transp, decal = fc->subface > 0, alphatex, billboard, lines, points, vcolors;
+    int i, k, transp, alphatex, billboard, lines, points, vcolors;
+    /* the level of a subface: the count of the subfaces it is in (1 to 7) */
+    int decal = fc->subface > 7 ? 7 : fc->subface;
     const FltMaterial *m = fc->material >= 0 && fc->material < f->nmaterials ? &f->materials[fc->material] : NULL;
 
     if (fc->n < (fc->drawtype >= 8 ? 1 : fc->drawtype >= 2 ? 2 : 3))
@@ -492,7 +494,8 @@ static void build_geometry(FltFile *f)
     int i, j;
     for (i = 0; i < f->nbuilders; i++) {
         FltBuilder *bu = &f->builders[i];
-        pfGeode *base = NULL, *decals = NULL;
+        pfGeode *base = NULL, *decals[8] = { NULL };
+        int level, top = 0;
         for (j = 0; j < bu->nbatches; j++) {
             FltBatch *b = &bu->batches[j];
             if (b->nv == 0)
@@ -504,20 +507,24 @@ static void build_geometry(FltFile *f)
                 continue;
             }
             if (b->decal) {
-                if (!decals)
-                    decals = pfNewGeode();
-                pfAddGSet(decals, batch_gset(f, b));
+                if (!decals[b->decal])
+                    decals[b->decal] = pfNewGeode();
+                pfAddGSet(decals[b->decal], batch_gset(f, b));
+                if (b->decal > top)
+                    top = b->decal;
             } else {
                 if (!base)
                     base = pfNewGeode();
                 pfAddGSet(base, batch_gset(f, b));
             }
         }
-        if (decals) {
-            /* the subfaces are drawn over their faces */
+        if (top) {
+            /* the subfaces are drawn over their faces: the child k of the
+             * layer is the level k */
             pfLayer *layer = pfNewLayer();
             pfAddChild(layer, base ? base : pfNewGeode());
-            pfAddChild(layer, decals);
+            for (level = 1; level <= top; level++)
+                pfAddChild(layer, decals[level] ? decals[level] : pfNewGeode());
             pfAddChild(bu->node, layer);
         } else if (base) {
             pfAddChild(bu->node, base);
@@ -857,6 +864,12 @@ static double speed_unit(const char *u)
 static void node_comment(FltFile *f, pfNode *n, const char *text, int route)
 {
     char w[64];
+    /* the object of a zone (ZONE_ABOX, ZONE_GBOX) gives a volume, as in
+     * r4fly: it is not drawn and not hit */
+    if (pf_word(text, "ZONE_ABOX", w, sizeof(w)) || pf_word(text, "ZONE_GBOX", w, sizeof(w))) {
+        pfNodeTravMask(n, PFTRAV_DRAW, 0, PFTRAV_SELF, PF_SET);
+        pfNodeTravMask(n, PFTRAV_ISECT, 0, PFTRAV_SELF, PF_SET);
+    }
     if (!f->top)
         return;
     if (pf_word(text, "ROUTE", w, sizeof(w))) {

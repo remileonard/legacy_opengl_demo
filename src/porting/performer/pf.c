@@ -1526,6 +1526,38 @@ static void place_light(pfLightSource *l)
 /* --- drawing ------------------------------------------------------------ */
 
 static int draw_pass;
+/* the level of the decals being drawn (the child of a layer), 0: none */
+static int decal_level;
+
+/* the offset of the faces outside the decals (the draw styles of
+ * libpfutil: hidden lines, scribed), kept by decal_begin */
+static GLboolean base_on;
+static float base_factor, base_units;
+
+static void decal_begin(void)
+{
+    base_on = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+    glGetFloatv(GL_POLYGON_OFFSET_FACTOR, &base_factor);
+    glGetFloatv(GL_POLYGON_OFFSET_UNITS, &base_units);
+    if (!base_on)
+        base_factor = base_units = 0;
+}
+
+/* the decals of level k are pulled toward the eye by k steps over the
+ * level under them, as in r4fly; level 0: the offset of decal_begin */
+static void decal_offset(int level)
+{
+    if (level > 0) {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(base_factor - level, base_units - 4 * level);
+    } else {
+        glPolygonOffset(base_factor, base_units);
+        if (base_on)
+            glEnable(GL_POLYGON_OFFSET_FILL);
+        else
+            glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+}
 
 /* turns a billboard geoset around Z so that its -Y side faces the eye */
 static void draw_billboard(pfGeoSet *g, const pfVec3 pos)
@@ -1560,6 +1592,7 @@ typedef struct TranspItem {
     float mv[16];
     float z;
     int order;
+    int decal;                  /* the level of the decal, 0: none */
 } TranspItem;
 
 static TranspItem *transp_items;
@@ -1598,6 +1631,7 @@ static void queue_transp(pfGeoSet *g, const float *bbpos)
     it->g = g;
     it->bbpos = bbpos;
     it->order = transp_n;
+    it->decal = decal_level;
     glGetFloatv(GL_MODELVIEW_MATRIX, it->mv);
     if (!g->hascenter)
         gset_center(g);
@@ -1622,17 +1656,19 @@ static void flush_transp(void)
         qsort(transp_items, transp_n, sizeof(TranspItem), transp_cmp);
     glPushMatrix();
     glDepthFunc(GL_LEQUAL);
+    decal_begin();
     for (i = 0; i < transp_n; i++) {
         glLoadMatrixf(transp_items[i].mv);
         dstats.load++;
-        glDepthMask(transp_items[i].g->gstate->alphafunc ? GL_TRUE : GL_FALSE);
+        glDepthMask(transp_items[i].g->gstate->alphafunc && !transp_items[i].decal ? GL_TRUE : GL_FALSE);
+        decal_offset(transp_items[i].decal);
         if (transp_items[i].bbpos)
             draw_billboard(transp_items[i].g, transp_items[i].bbpos);
         else
             pfDrawGSet(transp_items[i].g);
     }
     glPopMatrix();
-    glDepthFunc(GL_LESS);
+    decal_offset(0);
     transp_n = 0;
 }
 
@@ -1706,15 +1742,36 @@ static void draw_node(pfNode *n, int depth)
                 draw_node(n->children[i], depth + 1);
             break;
         }
-        /* the base, then the decals pulled toward the eye */
+        /* the base, then the decals by their level, as in r4fly: each level
+         * pulled toward the eye over the one under it; a decal does not
+         * write the depth (its base did), so the last one drawn over the
+         * same place is seen instead of fighting at the same depth; then
+         * the decals write their depth, without color */
         if (n->nchildren)
             draw_node(n->children[0], depth + 1);
-        glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(-1, -2);
-        for (i = 1; i < n->nchildren; i++)
+        decal_begin();
+        if (draw_pass == 0)
+            glDepthMask(GL_FALSE);
+        for (i = 1; i < n->nchildren; i++) {
+            decal_level = i;
+            decal_offset(i);
             draw_node(n->children[i], depth + 1);
-        glPolygonOffset(0, 0);
-        glDisable(GL_POLYGON_OFFSET_FILL);
+        }
+        if (draw_pass == 0) {
+            /* the depth pass does not count in the statistics */
+            pfDrawStats keep = dstats;
+            glDepthMask(GL_TRUE);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            for (i = 1; i < n->nchildren; i++) {
+                decal_level = i;
+                decal_offset(i);
+                draw_node(n->children[i], depth + 1);
+            }
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            dstats = keep;
+        }
+        decal_level = 0;
+        decal_offset(0);
         break;
     default:
         for (i = 0; i < n->nchildren; i++)
@@ -1769,6 +1826,9 @@ static void update_node(pfNode *n, double t, int depth)
 void pfDrawScenePass(pfNode *root, double t, int pass)
 {
     glEnable(GL_DEPTH_TEST);
+    /* as r4fly: a face at the depth of the one drawn before it is drawn,
+     * the last one is seen */
+    glDepthFunc(GL_LEQUAL);
     glEnable(GL_NORMALIZE);
     if (pass == 0) {
         update_node(root, t, 0);
