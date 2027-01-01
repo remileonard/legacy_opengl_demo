@@ -2,16 +2,16 @@ San Diego
 	interactive/perfly -f -E skygrnd -p -25887,-30000,4000 -e 0,-20,0 data/f18/models/all_terrain.dwb
 	.color. .5 .9 .9
 	.highcolor. .7 1.0 1.0
-Long Beach
-	interactive/perfly -f -E skygrnd -p 0,-20000,3000 -e 0,-15,0 data/f18/models/longbeach_terrain.dwb
+Hong Kong
+	interactive/perfly data/Hong_Kong/hk_sgi_demo.cflt
 	.color. .5 .9 .9
 	.highcolor. .7 1.0 1.0
-F-18
-	interactive/perfly data/f18/models/f18.dwb
+Macau
+	interactive/perfly data/Macau/macau.cflt
 	.color. .5 .9 .9
 	.highcolor. .7 1.0 1.0
-Mekton Colony
-	interactive/perfly -E skygrnd data/mekton/models/colony_city.pfb
+Town
+	interactive/perfly data/performer/town.perfly
 	.color. .5 .9 .9
 	.highcolor. .7 1.0 1.0
 Mekton Vantage

@@ -38,6 +38,10 @@ Certain
 	interactive/cimpact data/certain
 	.color. .9 .5 .9
 	.highcolor. 1.0 .7 1.0
+Certain 
+	interactive/mekton.exe data/mekton
+	.color. .9 .5 .9
+	.highcolor. 1.0 .7 1.0
 Flight
 	.menu. data/buttonfly/m_flight
 F-18

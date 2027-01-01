@@ -1,0 +1,45 @@
+#
+# Simplest possible im file containing a clip texture--
+# a single square textured by a clip texture.
+#
+# Currently I have the following problems and workarounds...
+#	1. The builder doesn't put pfTexGens in the pfGeoState,
+#	   rather it uses the older callback method.  This makes
+#	   it impossible for the closest-point function to figure
+#	   out the texture coords.
+#	   Workaround: supply texture coords explicitly in addition to
+#	   the texgen.
+#	2. Things don't work if clipCenter's refnode is
+#	   set to the current geode.  (The geode stays empty?)
+#	   Workaround: Put a dummy group above the Geode.
+#
+
+new root Root
+end_root
+
+new geode Geode
+end
+
+tgen_params 	
+1.0 0.0 0.0 .5 
+0.0 0.0 1.0 .5
+
+load_geode Geode
+#XXX see above...
+#tgen_linear
+cliptex clipdata/hunter/hl.ct
+poly 4
+vc -.5 0.0 -.5          .5 0.0 -.5      .5 0.0 .5       -.5 0.0 .5
+#XXX see above...
+tc 0.0     0.0         1.0     0.0      1.0   1.0       0.0     1.0
+end
+
+#clipcenter ClipCenter Geode Geode
+# XXX Weird behavior if refnode is a geode directly,
+# so interpose a dummy group...
+new group DummyGroup
+end
+attach DummyGroup Geode
+clipcenter ClipCenter DummyGroup DummyGroup
+
+attach Root ClipCenter

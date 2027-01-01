@@ -1,0 +1,103 @@
+#--
+#-- sampler.nff: one of each SPD primitive type
+#--
+#-- $Revision: 1.4 $ $Date: 1995/06/01 16:16:43 $
+#--
+
+#--
+#-- NOTE: the "build" commands are not required. they are
+#-- just there so that each item will be self-describing 
+#-- in the perfly structure chart.
+#--
+
+#-- background color
+b 0 0 0
+
+#-- U & V axis patch subdivision resolution
+r 8 8
+
+#-- torus
+f .75 .00 .25 .6 .8 20 0
+t 5 5 0  0 0 1  2 1
+build torus
+
+#-- cylinder
+f .00 .75 .25 .6 .8 20 0
+c
+15 5 -3 2
+15 5  3 2
+
+    #-- put a disc on the top and bottom of the cylinder
+    d 15 5 -3 0 0 -1 0 2
+    d 15 5  3 0 0  1 0 2
+
+build cylinder
+
+#-- cone
+f .00 .25 .75 .6 .8 20 0
+c
+25 5 -3 3
+25 5  3 0
+
+    #-- put a disc on the bottom of the cone
+    d 25 5 -3 0 0 -1 0 3
+
+build cone
+
+#-- sphere
+f .75 .00 .75 .6 .8 20 0
+s 5 15 0  3
+
+build sphere
+
+#-- hexahedron
+f .25 .25 .50 .6 .8 20 0
+h 13 13 -2  17 17 2
+
+build hexahedron
+
+#-- superquadric sphere
+f .80 .10 .30 .6 .8 20 0
+ss 25 15 0 2 2 2  .1 .4
+
+build superquadric_sphere
+
+#-- disc (washer shape)
+f .20 .20 .90 .6 .8 20 0
+d 5 25 0  0 0 1  1 2.5
+
+build disc
+
+#-- grid (height field)
+f .80 .80 .10 .6 .8 20 0
+g 4 4  12 18  22 28 0 4
+0 0  0 0
+0 1  0 0
+0 0 -1 0
+0 0  0 0
+
+build grid
+
+#-- polygon with normals
+#f .40 .20 .60 .6 .8 20 0
+#pp 4
+#22 22 0  0 0 1
+#28 22 0  0 0 1
+#28 28 0  0 0 1
+#22 28 0  0 0 1
+#build polygonWithNormals
+
+#-- superquadric torid
+f .40 .20 .60 .6 .8 20 0
+st 25 25 0  0.5 0.5 0.5  .33 .33 3
+build superquadric_torid
+
+#-- polygon with no normals
+f .20 .20 .20 .6 .8 20 0
+p 4
+-5 -5 -10
+35 -5 -10
+35 35 -10
+-5 35 -10
+
+build polygon

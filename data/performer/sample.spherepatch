@@ -1,0 +1,36 @@
+#
+#This file contains two patches.
+#
+# All variables must be set for each patch.
+# Within the definition of a single patch,
+# the parameter settings can be in any order.
+# Parameter settings must be one per line.
+# Blanks lines and lines beginning with '#' are ignored.
+# White space is ignored.
+# Fractions of the form numerator/denominator
+# are allowed for the s,t,lat,lon params.
+ #
+tex=hl.ct
+lon0 =-180
+lat0= -90
+s0 = 0
+t0 = 0
+lon1 = 0
+lat1 = 90
+s1 = 1
+t1 = 1
+lonsegs = 360/10
+latsegs = 36
+#
+
+tex = moffett/mof.ct
+lon0 = 0
+lat0 = -90
+s0 = 0
+t0 = 0
+lon1 = 180
+lat1 = 90
+s1 = 1
+t1 = 1
+lonsegs = 72
+latsegs = 72

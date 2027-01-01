@@ -1,0 +1,56 @@
+new root top
+end_root
+
+new scs bottomside
+rotate 0.0 -90.0 0.0
+translate 0.0 0.0 .5
+end_scs
+
+new scs topside
+rotate 0.0 90.0 0.0
+translate 0.0 0.0 -.5
+end_scs
+
+new scs front
+rotate 0.0 0.0 0.0
+translate 0.0 -.5 0.0
+end_scs
+
+new scs back
+rotate 180.0 0.0 0.0
+translate 0.0 .5 0.0
+end_scs
+
+new scs lside
+rotate -90.0 0.0 0.0
+translate -.5 0.0 0.0
+end_scs
+
+new scs rside
+rotate 90.0 0.0 0.0
+translate .5 0.0 0.0
+end_scs
+
+new geode poly
+end_geode
+
+load_geode poly
+color 1.0 1.0 1.0 1.0
+tex logo.512.rgb
+poly 4
+vc -.5 0.0 -.5		.5 0.0 -.5 	.5 0.0 .5 	-.5 0.0 .5
+tc 0.0 0.0		1.0 0.0		1.0 1.0		0.0 1.0
+end
+
+attach back poly
+attach front poly
+attach lside poly
+attach rside poly
+attach bottomside poly
+attach topside poly
+attach top front
+attach top back
+attach top lside
+attach top rside
+attach top topside
+attach top bottomside

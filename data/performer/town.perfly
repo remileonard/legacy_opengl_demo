@@ -1,0 +1,62 @@
+# town.perfly - perfly config file for town demo
+#
+# This configuration file format is subject to radical change!
+#
+
+#
+# Options that could also be specified as command-line args to perfly...
+#
+cmdline -N		# Assign non-degrading priorities to Performer processes
+cmdline -L		# Free then Lock down processes (requires root ID)
+cmdline -E tag  	# Earth sky mode -> tag clear
+cmdline -l 2		# Set lighting enable -> lighting sky
+cmdline -d		# Drive
+cmdline -p2500,2500,2 -e0,-0.10,0	# Initial view position and angle
+cmdline -g 2		# GUI format -> GUI_HORIZONTAL
+cmdline -F .:./town:/usr/share/Performer/data/town # Set file path
+cmdline town_ogl_pfi.pfb	# Model
+
+#
+# Items for the "Reposition" menu, each with its x,y,z, h,p,r.
+# Note that if a position (-p) or view angle (-e) is specified
+# on the command line or via the "cmdline" command above,
+# an additional menu item "Default" will appear on the menu.
+# In any case, if the menu ends up with one item,
+# it will appear as a button instead.
+#
+loc "Downtown center"           2465.0 2511.8 2.0       -92.0 0.0 0.0
+loc "North town entrance"       2497.0 2929.0 2.0       177.0 0.0 0.0
+loc "South town entrance"       2500.0 1940.0 2.0       0.0 0.0 0.0
+loc "Country 1"                 2221.0 1024.0 2.0       -98.0 0.0 0.0
+loc "Country 2"                 2904.0 4283.0 2.0       93.0 0.0 0.0
+loc "River"                     3668.0 4114.0 3.0       163.0 0.0 0.0
+loc "Detail Texture"            2494.0 2576.2 2.0	-43.4 0.0 0.0
+
+#
+# Vehicles moving in paths in the scene.
+# The format of the vehicle command is:
+#	vehicle <name> <model file> <pfuPath file> [x y z [h p r [scale]]]
+# The optional float args x,y,z,h,p,r,scale can be used to transform
+# the model into the standard vehicle orientation.
+#
+vehicle "Esprit" esprit.flt city.path  0. 0. 0.  0. 0. 0.  1.3
+vehicle "Truck"      truck.pfb city2.path
+# #vehicle "Flintstones" flint.sv  city2.path   0. 0. 1.    90. 0. 0.   .05
+vehicle "Blimp" perfBlimp.flt blimp.path
+#vehicle "Cow Float" cow.obj tour.path  0. 0. 100.   0. 90. 0.   20.
+
+#
+# Tether views-- selectable via a menu, these specify
+# an additional transformation to be preconcatenated to the
+# view matrix when in tether mode.
+# The format of the tetherview command is:
+#	tetherview "Name" [x y z [h p r]]
+#
+tetherview "Inside"	0. 0. 2.
+tetherview "Behind"	0. -40. 7.
+#tetherview "Left"	0. 0. 2.	 90. 0. 0.
+#tetherview "Right"	0. 0. 2.	-90. 0. 0.
+tetherview "Back"	0. 0. 2.	180. 0. 0.
+tetherview "Down"	0. 0. 0.	0. -90. 0.
+tetherview "Under" 	# no additional transformation
+tetherview "From Above" 0. 0. 400.	0. -90. 0.
